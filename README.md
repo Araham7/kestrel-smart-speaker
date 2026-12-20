@@ -4,11 +4,11 @@ A DIY voice assistant where every layer is written by hand, from ESP32 registers
 LLM that controls the house. It understands Hinglish, Hindi (Devanagari) and English.
 
 ```mermaid
-flowchart LR
+flowchart TD
     subgraph ESP["ESP32 DevKit V1"]
-        MIC["INMP441 mic"] -->|I2S0 + DMA| DSP["DSP: HPF · AEC · NS · VAD · AGC"]
+        MIC["INMP441 mic"] -->|"I2S0 + DMA"| DSP["DSP: HPF · AEC · NS · VAD · AGC"]
         DSP --> WW["on-chip wake word"]
-        SPKQ["speaker stream"] -->|DMA + I2S1| AMP["MAX98357A + speaker"]
+        SPKQ["speaker stream"] -->|"DMA + I2S1"| AMP["MAX98357A + speaker"]
     end
     subgraph NUC["NUC (Python)"]
         WAKE["wake word"] --> ASR["Whisper ASR"] --> BRAIN["brain: rules + LLM tools"]
@@ -16,7 +16,7 @@ flowchart LR
         BRAIN --> TTS["Piper / espeak TTS"] --> MIX["mixer (music ducking)"]
     end
     DSP -->|"Wi-Fi TCP: MIC_PCM + VAD"| WAKE
-    WW -->|MSG_WAKE| WAKE
+    WW -->|"MSG_WAKE"| WAKE
     MIX -->|"Wi-Fi TCP: SPK_PCM"| SPKQ
 ```
 
