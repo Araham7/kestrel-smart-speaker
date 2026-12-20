@@ -2,10 +2,11 @@
 
 Smart speaker ka **Layer 3**. Mic ki "gandi" awaaz ko saaf karke Layer 4 (wake word / ASR) ko dena.
 
-```
-mic ─► HPF ─► AEC ─► Noise Suppression + Residual-Echo Suppression ─► AGC ─► saaf audio
-                ▲                         │
-ref (jo speaker ne bajaya) ─► HPF ─┘      └─► VAD: "koi bol raha hai?" (har 16 ms)
+```mermaid
+flowchart LR
+    MIC["mic"] --> H1["HPF"] --> AEC["AEC"] --> NS["Noise Suppression +<br/>Residual-Echo Suppression"] --> AGC["AGC"] --> OUT(["saaf audio"])
+    REF["ref (jo speaker ne bajaya)"] --> H2["HPF"] --> AEC
+    NS --> VAD["VAD: koi bol raha hai? (har 16 ms)"]
 ```
 
 Saara code **apna, plain C** hai: koi library nahi (na CMSIS, na esp-dsp, na FFTW), koi `malloc` nahi. Same code PC/NUC pe bhi chalta hai aur ESP32 pe bhi.
@@ -176,8 +177,9 @@ Ek FFT pura signal ek saath nahi, chhote tukde (window) leta hai. Problem: tukde
 
 ## 5. Pipeline ka order aur kyun
 
-```
-mic → HPF → AEC → NS(+RES) → VAD → AGC → out
+```mermaid
+flowchart LR
+    A["mic"] --> B["HPF"] --> C["AEC"] --> D["NS (+RES)"] --> E["VAD"] --> F["AGC"] --> G(["out"])
 ```
 
 | Order | Kyun |
@@ -510,12 +512,18 @@ File: `02_firmware_drivers/network/main/audio.c`. Library ki copy: `network/comp
 
 ### Data flow
 
-```
-spk_task (core 0): network/beep/chirp → volume → DMA buffer
-                   └─ har bajaya sample (16 kHz pe) → ref_ring[8192] (int16)
-mic_task (core 1): mic DMA buffer (256) → 24→16 bit ─┐
-                   ref_ring se 256 samples ──────────┼─► dsp_process() → g_mic_sb → NUC
-                                                     └─► g_dsp_status (VAD, ERLE, ...)
+```mermaid
+flowchart LR
+    subgraph C0["spk_task (core 0)"]
+        N["network / beep / chirp"] --> V["volume"] --> DB["DMA buffer"]
+        V --> RR["ref_ring[8192] (int16, har bajaya sample)"]
+    end
+    subgraph C1["mic_task (core 1)"]
+        MB["mic DMA buffer (256)"] --> CV["24 → 16 bit"] --> DSP["dsp_process()"]
+    end
+    RR -->|"256 samples"| DSP
+    DSP --> OUT["g_mic_sb → NUC"]
+    DSP --> ST["g_dsp_status (VAD, ERLE, ...)"]
 ```
 
 ### Echo reference ko align karna (sabse tricky hissa)

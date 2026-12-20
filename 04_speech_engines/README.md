@@ -2,11 +2,17 @@
 
 Smart speaker ka **Layer 4**. ESP32 sirf saaf audio bhejta hai: Layer 2 firmware + Layer 3 DSP (AEC/NS/AGC/VAD). **Sunna, samajhna aur bolna** sab NUC par hota hai, aur wahi is folder ka kaam hai.
 
-```
- ESP32 (INMP441 → DSP)                      NUC  (speaker_server.py + assistant.py)
- ─────────────────────                      ──────────────────────────────────────────────
- MIC_PCM 20 ms + VAD flag  ──── TCP 5050 ──►  wake word ─► LISTEN ─► Whisper ─► brain ─► TTS
- MAX98357A  ◄──── SPK_PCM 16 kHz ─────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph ESP["ESP32 (INMP441 → DSP)"]
+        M["mic"]
+        A["MAX98357A"]
+    end
+    subgraph NUC["NUC: speaker_server.py + assistant.py"]
+        W["wake word"] --> L["LISTEN"] --> ASR["Whisper"] --> B["brain"] --> T["TTS"]
+    end
+    M -->|"MIC_PCM 20 ms + VAD flag (TCP 5050)"| W
+    T -->|"SPK_PCM 16 kHz"| A
 ```
 
 **Raasta A** jo tumne choose kiya tha: achhe open-source models use karo aur saath mein apna trainable wake word bhi rakho.
@@ -143,12 +149,14 @@ transcribe file.wav      kisi file par Whisper
 
 ## 3. assistant.py: state machine
 
-```
-        ┌───────────── no speech 4 s ──────────────┐
-        ▼                                          │
-     IDLE ──wake word──► LISTEN ──VAD: 0.7 s silence / 8 s max──► THINK ──► SPEAK ──┐
-      ▲     (ding)         buffer audio            (ASR in thread)  (brain+TTS)     │
-      └──────────────────────────── audio khatam + 0.3 s ───────────────────────────┘
+```mermaid
+flowchart LR
+    IDLE(["IDLE"]) -->|"wake word (ding)"| LISTEN["LISTEN<br/>buffer audio"]
+    LISTEN -->|"VAD: 0.7 s silence / 8 s max"| THINK["THINK<br/>ASR in thread"]
+    LISTEN -->|"no speech 4 s"| IDLE
+    THINK --> SPEAK["SPEAK<br/>brain + TTS"]
+    SPEAK -->|"audio khatam + 0.3 s"| IDLE
+    SPEAK -->|"barge-in: wake word"| LISTEN
 ```
 
 ### 3.1 Har state ka kaam
@@ -190,9 +198,11 @@ Server ka koi purana feature nahi badla. Plugin na do to sab pehle jaisa chalta 
 Metric: **detection rate** aur **FA per hour**. Alexa type products ka target hota hai < 1 FA per 10 hours.
 
 ### 4.2 Pipeline (dono models ka)
-```
-audio 16 kHz ─► frames 25 ms / hop 10 ms ─► features ─► window (~1–1.3 s) ─► classifier ─► score 0..1
-                                                                       └─► smoothing + threshold + refractory
+```mermaid
+flowchart LR
+    A["audio 16 kHz"] --> F["frames 25 ms / hop 10 ms"] --> X["features"] --> W["window (~1–1.3 s)"]
+    W --> C["classifier"] --> S["score 0..1"] --> D{"smoothing + threshold<br/>+ refractory"}
+    D -->|fire| WAKE(["wake!"])
 ```
 - **Smoothing (`smooth=2`)**: score lagatar 2 hops tak threshold se upar ho, tabhi trigger. Ek-do noisy spike ignore ho jaate hain.
 - **Refractory (1.5 s)**: trigger ke baad 1.5 s tak dobara trigger nahi. Ek "hey jarvis" se 5 trigger nahi honge.
@@ -399,10 +409,11 @@ A: SPEAK state mein bhi wake detector chalta hai (stricter threshold). Fire hone
 
 Speaker lamba jawab de raha hai aur tum bolte ho "Hey Jarvis", to woh turant chup ho ke sunta hai.
 
-```
-SPEAK state:  mic (ESP32 AEC ke baad) ──► wake detector ──► score ≥ barge_threshold (0.7)?
-                                                             │ haan
-              reply task cancel ──► spk_flush (ESP32 buffer khaali) ──► music/alarm pause ──► ding ──► LISTEN
+```mermaid
+flowchart LR
+    M["SPEAK state: mic<br/>(ESP32 AEC ke baad)"] --> W["wake detector"] --> Q{"score ≥ barge_threshold (0.7)?"}
+    Q -->|nahi| M
+    Q -->|haan| C["reply task cancel"] --> F["spk_flush<br/>(ESP32 buffer khaali)"] --> P["music duck / alarm off"] --> D["ding"] --> L(["LISTEN"])
 ```
 - **Problem:** speaker ki apni aawaz mic mein jaati hai. Khud ka jawab "Jarvis" bole to khud ko jaga sakta hai.
 - **Bachaav:** (1) ESP32 ka AEC (Layer 3, ERLE ~22–28 dB), (2) SPEAK mein threshold zyada (`--barge-threshold 0.7`, normal 0.5), (3) wake detector reply shuru hote hi reset.
@@ -413,11 +424,11 @@ SPEAK state:  mic (ESP32 AEC ke baad) ──► wake detector ──► score �
 
 Pehle wake word NUC par tha, yaani **24×7 mic audio Wi-Fi par jaata tha**. Ab ESP32 khud sun sakta hai:
 
-```
-mic_task (core 1, DSP) ──copy──► wake_task (core 0, low prio): C MFCC + MLP
-                                    │ fire
-                                    ├─► MSG_WAKE (type 8) server ko {"score","phrase"}
-                                    └─► mic gate khulta hai (mic_mode "wake")
+```mermaid
+flowchart LR
+    MT["mic_task (core 1, DSP)"] -->|copy| WT["wake_task (core 0, low prio)<br/>C MFCC + MLP"]
+    WT -->|fire| MW["MSG_WAKE (type 8) server ko<br/>{score, phrase}"]
+    WT -->|fire| G["mic gate khulta hai<br/>(mic_mode wake)"]
 ```
 
 ### 12.1 Model ESP32 par kaise jaata hai
@@ -467,9 +478,11 @@ python3 tests/e2e_ai_test.py     # wake → help → BARGE-IN → timer → time
 
 ESP32 ek waqt mein ek hi PCM stream bajata hai. Pehle reply ke liye gaana **pause** karna padta tha. Ab NUC par har speaker ka ek mixer hai:
 
-```
-music (05 brain Player) ──► music queue (0.5 s) ──► × gain (duck ramp) ──┐
-voice (TTS, ding, alarm) ─► voice queue ──────────────────────────────────┴──► + ──► clip ──► SPK_PCM 50 ms chunks
+```mermaid
+flowchart LR
+    MU["music (05 brain Player)"] --> MQ["music queue (0.5 s)"] --> G["× gain (duck ramp)"] --> SUM(("+"))
+    VO["voice (TTS, ding, alarm)"] --> VQ["voice queue"] --> SUM
+    SUM --> CL["clip"] --> OUT(["SPK_PCM 50 ms chunks"])
 ```
 | Haalat | Music gain |
 |---|---|

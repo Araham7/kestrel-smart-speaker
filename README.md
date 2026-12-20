@@ -3,12 +3,21 @@
 A DIY voice assistant where every layer is written by hand, from ESP32 registers up to an
 LLM that controls the house. It understands Hinglish, Hindi (Devanagari) and English.
 
-```
- ┌─────────────── ESP32 DevKit V1 ───────────────┐           ┌──────────────────── NUC (Python) ────────────────────┐
- │ INMP441 ─I2S0─► DMA ─► DSP: HPF · AEC · NS ·   │  Wi-Fi    │ wake word ─► Whisper ASR ─► brain (rules + LLM tools) │
- │                      VAD · AGC · on-chip wake  │ ─TCP────► │   timers · alarms · MQTT devices · weather · music    │
- │ MAX98357A ◄─I2S1─ DMA ◄─ speaker stream        │ ◄──────── │ ◄─ mixer (music ducking) ◄─ Piper / espeak TTS        │
- └────────────────────────────────────────────────┘           └───────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph ESP["ESP32 DevKit V1"]
+        MIC["INMP441 mic"] -->|I2S0 + DMA| DSP["DSP: HPF · AEC · NS · VAD · AGC"]
+        DSP --> WW["on-chip wake word"]
+        SPKQ["speaker stream"] -->|DMA + I2S1| AMP["MAX98357A + speaker"]
+    end
+    subgraph NUC["NUC (Python)"]
+        WAKE["wake word"] --> ASR["Whisper ASR"] --> BRAIN["brain: rules + LLM tools"]
+        BRAIN --> ACT["timers · alarms · MQTT devices · weather · music"]
+        BRAIN --> TTS["Piper / espeak TTS"] --> MIX["mixer (music ducking)"]
+    end
+    DSP -->|"Wi-Fi TCP: MIC_PCM + VAD"| WAKE
+    WW -->|MSG_WAKE| WAKE
+    MIX -->|"Wi-Fi TCP: SPK_PCM"| SPKQ
 ```
 
 | Layer | Folder | What is in it |

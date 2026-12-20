@@ -2,12 +2,13 @@
 
 Layer 4 ne aawaz ko text banaya ("light on karo"). Ye layer decide karti hai ki **kya karna hai** aur **kya bolna hai**.
 
-```
- text ─► nlu.parse (rules, ~1 ms, bina internet) ──► action ──► reply (Hinglish / हिंदी)
-           │ match nahi hua
-           └─► LLM + tools (llama.cpp / Ollama / cloud) ──► wahi actions ──► reply
-                 │ LLM band / down
-                 └─► "Maaf kijiye, samajh nahi aaya"
+```mermaid
+flowchart TD
+    T["text"] --> N{"nlu.parse<br/>(rules, ~1 ms, bina internet)"}
+    N -->|match| A["action"] --> R(["reply (Hinglish / हिंदी)"])
+    N -->|"match nahi hua"| L{"LLM + tools<br/>(llama.cpp / Ollama / cloud)"}
+    L -->|ok| A2["wahi actions"] --> R
+    L -->|"LLM band / down"| F(["Maaf kijiye, samajh nahi aaya"])
 ```
 
 **Design ki main baat:** roz ke 90% commands (light, timer, alarm, time, mausam, gaana) rules se turant ho jaate hain. LLM sirf tab, jab rules na samjhein (general sawaal, ajeeb phrasing). Isliye speaker fast hai aur LLM band ho tab bhi kaam karta hai.
@@ -136,8 +137,9 @@ PUBLISH  body = topic(len+utf8) payload      (QoS 0: koi receipt nahi)
 - Fire: **timer** = bolna + 8 s ring, **alarm** = bolna + 60 s ring (user "stop"/wake word bole to band), **reminder** = chime + bolna.
 
 ### 4.3 Music + ducking
-```
-file ─► ffmpeg ─► s16le mono @ speaker rate ─► 100 ms chunks ─► io.send_pcm ─► Layer-4 MIXER (music channel)
+```mermaid
+flowchart LR
+    F["file"] --> FF["ffmpeg"] --> P["s16le mono @ speaker rate"] --> C["100 ms chunks"] --> IO["io.send_pcm"] --> M(["Layer-4 MIXER (music channel)"])
 ```
 - ESP32 ek hi stream bajata hai, isliye **NUC par mixing** hoti hai (`04_speech_engines/engines/mixer.py`):
   - **Wake word aaya** → `pause_audio` → `io.duck(dev, True)`: music **−30 dB** (gaana chalta rehta hai, bas dheema; ASR ko tumhari aawaz saaf mile).
@@ -226,9 +228,11 @@ ollama pull qwen2.5:3b      #  "base_url": "http://127.0.0.1:11434/v1", "model":
 System prompt mein: time, shehar, user ka naam, yaad rakhe facts, "1–2 sentence, spoken style, no markdown", aur Devanagari ya Roman ka instruction.
 
 ### 6.3 Streaming (default `"stream": true`)
-```
-LLM ──SSE "data: {delta}"──► SentenceSplitter ──"Theek hai, timer laga diya."──► TTS ──► mixer ──► speaker
-        (likh hi raha hai)            │ agla sentence aate hi ──► TTS (pichhla abhi baj raha hai)
+```mermaid
+flowchart LR
+    L["LLM (likh hi raha hai)"] -->|"SSE data: {delta}"| S["SentenceSplitter"]
+    S -->|"Theek hai, timer laga diya."| T["TTS"] --> M["mixer"] --> SP(["speaker"])
+    S -.->|"agla sentence aate hi (pichhla abhi baj raha hai)"| T
 ```
 - `stream: true` ke saath request; jawab **Server-Sent Events** mein aata hai, har line `data: {"choices":[{"delta":{...}}]}`, aakhir mein `data: [DONE]`.
 - `delta.content` ke tukde `SentenceSplitter` mein: `. ! ? ।` ke baad space mile to sentence poora (aise "2." + "5 minute" galat nahi kat-ta), 160 chars se lamba ho to comma par kaat.

@@ -176,15 +176,14 @@ Layer 2 sabse neeche ka software hai. Upar ki saari layers isi pe tiki hain: aga
 
 ### Data flow
 
-```
- Awaaz
-   │
-   ▼
-[INMP441 mic] ──I2S (SCK, WS, SD)──► [ESP32 I2S0, RX] ──FIFO──► CPU / RAM
-                                                                    │
-                                    (Layer 3-5: DSP, ASR, AI, TTS)  │
-                                                                    ▼
-[Speaker] ◄── [MAX98357A amp] ◄──I2S (BCLK, LRC, DIN)── [ESP32 I2S1, TX] ◄──FIFO
+```mermaid
+flowchart LR
+    V(("Awaaz")) --> MIC["INMP441 mic"]
+    MIC -->|"I2S: SCK, WS, SD"| RX["ESP32 I2S0 (RX)"]
+    RX -->|FIFO| CPU["CPU / RAM"]
+    CPU -->|"Layer 3-5: DSP, ASR, AI, TTS"| TX["ESP32 I2S1 (TX)"]
+    TX -->|"I2S: BCLK, LRC, DIN"| AMP["MAX98357A amp"]
+    AMP --> SPK["Speaker"]
 ```
 
 - **INMP441** khud ADC hai: andar hi awaaz ko 24-bit digital mein badal ke I2S pe bhejta hai.
@@ -360,8 +359,9 @@ ESP32 mein I2S ke liye koi "fixed" pin nahi hai. Peripheral ke signals (jaise I2
 
 TRM Sec 6.2 (input, p.117) aur 6.3 (output, p.118–119).
 
-```
-Peripheral signal ──► [GPIO matrix] ──► [IO_MUX, MCU_SEL=2] ──► Pin
+```mermaid
+flowchart LR
+    S["Peripheral signal"] --> G["GPIO matrix"] --> M["IO_MUX (MCU_SEL = 2)"] --> P["Pin"]
 ```
 
 ### Signal indices (TRM Ch.6 signal table)
@@ -613,14 +613,17 @@ Dhyaan do: CLKM ek hi hai (TX/RX share karte hain ek controller ke andar), lekin
 
 ### `i2s0_mic_read(buf, n, &overflow)`
 
-```
-loop jab tak n samples nahi mile:
-    raw = INT_RAW
-    agar RX_WFULL set → overflow = 1
-    agar RX_TAKE_DATA set nahi → wapas loop (data abhi kam hai)
-    chunk = RX_DATA_NUM (default 32)
-    chunk baar: w = FIFO_RD; buf[i] = (int32_t)w >> 8
-    INT_CLR = TAKE_DATA | WFULL
+```mermaid
+flowchart TD
+    A{"n samples mil gaye?"} -->|haan| Z(["return"])
+    A -->|nahi| B["raw = INT_RAW"]
+    B --> C{"RX_WFULL set?"}
+    C -->|haan| D["overflow = 1"] --> E
+    C -->|nahi| E{"RX_TAKE_DATA set?"}
+    E -->|"nahi: data abhi kam"| A
+    E -->|haan| F["chunk = RX_DATA_NUM (default 32)"]
+    F --> G["chunk baar: w = FIFO_RD<br/>buf[i] = (int32_t)w >> 8"]
+    G --> H["INT_CLR = TAKE_DATA | WFULL"] --> A
 ```
 
 - **TAKE_DATA** tab set hota hai jab FIFO "almost full" ho, yaani threshold (`RX_DATA_NUM` = 32 words) cross ho gaya. Tab ek saath 32 words padh lete hain.
@@ -679,14 +682,14 @@ Note: signed number ka right shift C standard mein "implementation-defined" hai;
 
 ### `max98357a_write(pcm, n)`
 
-```
-loop jab tak n samples nahi gaye:
-    agar TX_PUT_DATA set nahi → wapas loop (FIFO abhi bhara hai)
-    room = TX_DATA_NUM (default 32 words)
-    har sample ke liye: w = (uint16_t)pcm[i] << 16
-                       FIFO_WR = w   (Left)
-                       FIFO_WR = w   (Right)
-    INT_CLR = TX_PUT_DATA
+```mermaid
+flowchart TD
+    A{"n samples bhej diye?"} -->|haan| Z(["return"])
+    A -->|nahi| B{"TX_PUT_DATA set?"}
+    B -->|"nahi: FIFO abhi bhara"| A
+    B -->|haan| C["room = TX_DATA_NUM (default 32 words)"]
+    C --> D["har sample: w = (uint16_t)pcm[i] << 16<br/>FIFO_WR = w (Left)<br/>FIFO_WR = w (Right)"]
+    D --> E["INT_CLR = TX_PUT_DATA"] --> A
 ```
 
 - **PUT_DATA** tab set hota hai jab TX FIFO "almost empty" ho, yaani nayi jagah ban gayi.
@@ -705,15 +708,13 @@ loop jab tak n samples nahi gaye:
 
 ## 11. main.c Walkthrough
 
-```
-app_main():
-    max98357a_init()      // I2S1 amp ready
-    i2s0_mic_init()       // I2S0 mic ready
-    max98357a_beep(500)   // 0.5 s beep → TX path proof
-    loop:
-        8000 samples (0.5 s) mic se padho
-        peak (sabse bada |sample|) aur mean nikalo
-        print; vTaskDelay(1)
+```mermaid
+flowchart TD
+    A["max98357a_init(): I2S1 amp ready"] --> B["i2s0_mic_init(): I2S0 mic ready"]
+    B --> C["max98357a_beep(500): 0.5 s beep = TX path proof"]
+    C --> D["8000 samples (0.5 s) mic se padho"]
+    D --> E["peak (sabse bada |sample|) aur mean nikalo"]
+    E --> F["print; vTaskDelay(1)"] --> D
 ```
 
 ### Expected output (board pe test ke baad confirm karna hai)
@@ -802,11 +803,13 @@ typedef struct i2s_dma_desc {
 
 Humne descriptors ko **ring** mein joda hai: aakhri descriptor ka `next` pehle descriptor ko point karta hai.
 
-```
- desc[0] ──► desc[1] ──► desc[2] ──► desc[3] ──┐
-    ▲                                           │
-    └───────────────────────────────────────────┘
-    buf[0]      buf[1]      buf[2]      buf[3]
+```mermaid
+flowchart LR
+    D0["desc[0]"] --> D1["desc[1]"] --> D2["desc[2]"] --> D3["desc[3]"] --> D0
+    D0 -.-> B0[("buf[0]")]
+    D1 -.-> B1[("buf[1]")]
+    D2 -.-> B2[("buf[2]")]
+    D3 -.-> B3[("buf[3]")]
 ```
 
 ```c
@@ -1018,10 +1021,13 @@ Example: Polling = har 1 minute mein darwaza khol ke dekhna ki koi aaya kya. Int
 
 ### Poora chain: event se ISR tak
 
-```
-I2S0 (mic):  IN_SUC_EOF ──► INT_RAW ─(AND INT_ENA)─► INT_ST ──► source 32 ─┐
-                                                                            ├─► Interrupt Matrix ──► PRO CPU int N ──► i2s_audio_isr()
-I2S1 (amp):  OUT_EOF    ──► INT_RAW ─(AND INT_ENA)─► INT_ST ──► source 33 ─┘    (DPORT MAP regs)
+```mermaid
+flowchart LR
+    A["I2S0 mic: IN_SUC_EOF"] --> AR["INT_RAW"] -->|"AND INT_ENA"| AS["INT_ST"] --> S32["source 32"]
+    B["I2S1 amp: OUT_EOF"] --> BR["INT_RAW"] -->|"AND INT_ENA"| BS["INT_ST"] --> S33["source 33"]
+    S32 --> M["Interrupt Matrix (DPORT MAP regs)"]
+    S33 --> M
+    M --> C["PRO CPU int N"] --> ISR["i2s_audio_isr()"]
 ```
 
 Teen level hain, aur **teeno pe "haan" hona chahiye** tabhi ISR chalega:
@@ -1540,27 +1546,36 @@ Wi-Fi ke liye ESP-IDF zaroori hai. ESP32 ka Wi-Fi/radio driver **closed-source b
 
 ### Bada picture
 
-```
- ESP32 (network/)                                   NUC (tools/speaker_server.py)
- ┌──────────────────────────────┐                    ┌──────────────────────────────┐
- │ I2S0 mic ─DMA─ISR─ mic_task ─┼─ g_mic_sb ─ link ──┼─► MIC_PCM ─► recordings/*.wav │
- │                              │   (16 kHz s16)     │                  (aage: ASR)  │
- │ I2S1 amp ─DMA─ISR─ spk_task ◄┼─ g_spk_sb ◄─ rx ◄──┼── SPK_PCM ◄── play file.wav  │
- │                              │                    │                  (aage: TTS)  │
- │ device: NVS, cmds, health ◄──┼────── CMD/ACK ─────┼── vol / rate / mic / ota ...  │
- │ ota: HTTP download ──────────┼────── HTTP :8000 ──┼── ./firmware/*.bin            │
- └──────────────────────────────┘     TCP :5050      └──────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph ESP["ESP32 (network/)"]
+        MIC["I2S0 mic → DMA → ISR → mic_task"] --> MSB["g_mic_sb (16 kHz s16)"] --> LINK["link"]
+        RXT["rx"] --> SSB["g_spk_sb"] --> AMP["spk_task → ISR → DMA → I2S1 amp"]
+        DEV["device: NVS, cmds, health"]
+        OTA["ota: HTTP download"]
+    end
+    subgraph NUC["NUC (tools/speaker_server.py)"]
+        REC["MIC_PCM → recordings/*.wav (aage: ASR)"]
+        PLAY["play file.wav (aage: TTS)"]
+        CMD["vol / rate / mic / ota ..."]
+        FW["HTTP :8000 → ./firmware/*.bin"]
+    end
+    LINK -->|"TCP :5050 MIC_PCM"| REC
+    PLAY -->|"SPK_PCM"| RXT
+    CMD <-->|"CMD / ACK"| DEV
+    FW -->|HTTP| OTA
 ```
 
 ### Boot flow (poora, power on se `app_main` tak)
 
-```
-1. ROM (chip ke andar)          → flash 0x1000 se 2nd-stage bootloader RAM mein
-2. Bootloader (0x1000)          → partition table padhta hai (0x8000)
-3. Partition table              → nvs, otadata, phy_init, ota_0, ota_1 (partitions.csv)
-4. otadata (0xD000)             → "ota_0 chalao ya ota_1?" + us image ki state
-5. Bootloader                   → image check (checksum/hash), MMU set, app jump
-6. app_main() (main.c)          → device_init → audio_start → wifi_start → link_start
+```mermaid
+flowchart TD
+    R["1. ROM (chip ke andar)<br/>flash 0x1000 se 2nd-stage bootloader RAM mein"]
+    R --> B["2. Bootloader (0x1000)<br/>partition table padhta hai (0x8000)"]
+    B --> P["3. Partition table<br/>nvs, otadata, phy_init, ota_0, ota_1"]
+    P --> O["4. otadata (0xD000)<br/>ota_0 ya ota_1? + image ki state"]
+    O --> C["5. Bootloader: image check (checksum/hash), MMU set, app jump"]
+    C --> A["6. app_main(): device_init → audio_start → wifi_start → link_start"]
 ```
 
 **`app_main` mein order kyun:**
@@ -1665,18 +1680,19 @@ Pehli boot pe NVS khaali → `app_config.h` ke defaults. Server se badli hui set
 
 ### OTA + rollback (`ota_update.c`)
 
-```
-server: ota fw_v2.bin
-  → device: {"cmd":"ota","url":"http://NUC:8000/fw_v2.bin"}
-  → ota_task (core 1, background):
-       next slot = jisme abhi NAHI chal rahe (ota_0 chal raha hai toh ota_1)
-       HTTP GET → esp_ota_write() 4 KB chunks → progress LOG har 10%
-       esp_ota_end()              (image ka checksum/hash check)
-       esp_ota_set_boot_partition(ota_1)   (otadata update)
-       reboot
-  → bootloader: ota_1 boot, state = PENDING_VERIFY
-  → naya firmware server se juda → HELLO bheja → esp_ota_mark_app_valid_cancel_rollback()
-       state = VALID
+```mermaid
+flowchart TD
+    S["server: ota fw_v2.bin"] --> C["device ko: {cmd: ota, url: http://NUC:8000/fw_v2.bin}"]
+    C --> T["ota_task (core 1, background)"]
+    T --> N["next slot = jisme abhi NAHI chal rahe<br/>(ota_0 chal raha hai to ota_1)"]
+    N --> G["HTTP GET → esp_ota_write() 4 KB chunks<br/>progress LOG har 10%"]
+    G --> E["esp_ota_end(): checksum/hash check"]
+    E --> SB["esp_ota_set_boot_partition(ota_1): otadata update"]
+    SB --> RB["reboot"]
+    RB --> BL["bootloader: ota_1 boot, state = PENDING_VERIFY"]
+    BL --> H{"naya firmware server se juda,<br/>HELLO bheja?"}
+    H -->|haan| V["esp_ota_mark_app_valid_cancel_rollback()<br/>state = VALID"]
+    H -->|"nahi (crash / reboot)"| RO["bootloader rollback → purana ota_0"]
 ```
 
 **Rollback kyun zaroori:** maan lo naye firmware mein bug hai aur woh boot pe crash karta hai. Bina rollback ke device "brick" ho jaata (har baar crash). `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` ke saath: naya image `PENDING_VERIFY` mein boot hota hai. Agar woh khud ko VALID mark karne se pehle reset ho gaya, toh bootloader agli baar **purane slot** pe wapas chala jaata hai.
@@ -1797,11 +1813,12 @@ Poori theory, test results aur interview Q&A **`03_audio_dsp/README.md`** mein h
 
 Naye files: `network/components/wakeword/` (`ww_detect.c/.h`, generated `ww_model.h`) aur `network/main/wake.c/.h`.
 
-```
-mic_task (core 1) ── dsp_process ── out[256] ──┬──► g_mic_sb ──► link (agar gate/mode allow kare)
-                                               └──► g_ww_sb (4 KB) ──► wake_task (core 0, prio 4)
-                                                                         ww_process(): MFCC + MLP
-                                                                         fire → MSG_WAKE + gate open
+```mermaid
+flowchart LR
+    MT["mic_task (core 1)"] --> DP["dsp_process"] --> O["out[256]"]
+    O --> MSB["g_mic_sb"] --> L["link (agar gate / mode allow kare)"]
+    O --> WSB["g_ww_sb (4 KB)"] --> WT["wake_task (core 0, prio 4)<br/>ww_process(): MFCC + MLP"]
+    WT -->|fire| W["MSG_WAKE + gate open"]
 ```
 
 **C detector (`ww_detect.c`)**, `04_speech_engines/wakeword` ka exact C version:
