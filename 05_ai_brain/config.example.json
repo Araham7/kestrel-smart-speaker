@@ -1,0 +1,90 @@
+{
+  "assistant_name": "Jarvis",
+  "script": "auto",
+  "city": "Durgapur",
+  "data_dir": "~/.smart_speaker",
+  "music_dir": "~/Music",
+  "mqtt": {
+    "host": "127.0.0.1",
+    "port": 1883,
+    "client_id": "smart-speaker",
+    "user": null,
+    "password": null
+  },
+  "devices": {
+    "light": {
+      "names": [
+        "light",
+        "lite",
+        "lait",
+        "batti",
+        "बत्ती",
+        "लाइट"
+      ],
+      "say": "light",
+      "say_hi": "लाइट",
+      "topic": "home/livingroom/light/set",
+      "on": "ON",
+      "off": "OFF",
+      "state_topic": "home/livingroom/light/state",
+      "state_on": "ON",
+      "state_off": "OFF"
+    },
+    "fan": {
+      "names": [
+        "fan",
+        "pankha",
+        "पंखा",
+        "फैन"
+      ],
+      "say": "pankha",
+      "say_hi": "पंखा",
+      "topic": "home/livingroom/fan/set",
+      "on": "ON",
+      "off": "OFF",
+      "state_topic": "home/livingroom/fan/state"
+    },
+    "tv": {
+      "names": [
+        "tv",
+        "television",
+        "टीवी"
+      ],
+      "say": "TV",
+      "say_hi": "टीवी",
+      "topic": "home/livingroom/tv/set",
+      "on": "{\"power\":1}",
+      "off": "{\"power\":0}",
+      "state_topic": "home/livingroom/tv/state",
+      "state_json_key": "power",
+      "state_on": "1",
+      "state_off": "0"
+    }
+  },
+  "llm": {
+    "enabled": false,
+    "base_url": "http://127.0.0.1:8080/v1",
+    "model": "qwen2.5-3b-instruct",
+    "api_key_env": null,
+    "max_tokens": 180,
+    "stream": true
+  },
+  "confirm_s": 1.5,
+  "speakers": {
+    "kitchen": {
+      "names": [
+        "kitchen",
+        "rasoi",
+        "रसोई",
+        "किचन"
+      ]
+    },
+    "bedroom": {
+      "names": [
+        "bedroom",
+        "bed room",
+        "बेडरूम"
+      ]
+    }
+  }
+}

@@ -1,0 +1,35 @@
+# builds
+build/
+*.o
+*.a
+*.elf
+*.bin
+*.map
+sdkconfig
+sdkconfig.old
+03_audio_dsp/tools/dsp_wav
+04_speech_engines/ondevice_test/ww_host
+__pycache__/
+*.pyc
+
+# runtime data (recordings of your voice, logs, schedules, memory)
+recordings/
+assistant_logs/
+wakeword_dataset/
+*_logs/
+.smart_speaker/
+
+# generated test data (re-create with the scripts)
+04_speech_engines/tests/data/
+03_audio_dsp/tests/signals/
+03_audio_dsp/tests/results/*.wav
+
+# models: download them, don't commit (size + licences)
+*.onnx
+*.onnx.json
+*.gguf
+*.tflite
+
+# local config / secrets
+.env
+*.local.json

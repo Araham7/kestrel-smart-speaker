@@ -1,0 +1,16 @@
+{
+  "turns": 3,
+  "intents": [
+    "music_play",
+    "music_play",
+    "llm"
+  ],
+  "kitchen_audio_s": 36.7,
+  "bedroom_audio_s": 23.2,
+  "music_full_level": 0.475,
+  "windows_at_reply_duck(-18dB)": 32,
+  "windows_at_listen_duck(-30dB)": 432,
+  "llm_first_audio_s": 0.04,
+  "llm_turn_total_s": 11.48,
+  "llm_reply": "Suniye, aaj ka ek mazedaar tathya. Shahad kabhi kharab nahi hota, hazaaron saal purana shahad bhi khaane layak milta hai. Hai na kamaal?"
+}

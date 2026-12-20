@@ -1,0 +1,13 @@
+{
+  "turns": 2,
+  "first_interrupted": true,
+  "barge_in_event": true,
+  "spk_flush_cmds": 1,
+  "intents": [
+    "help",
+    "timer_set"
+  ],
+  "speaker_audio_s": 12.48,
+  "last_audio_at_s": 21.4,
+  "timer_fired": true
+}

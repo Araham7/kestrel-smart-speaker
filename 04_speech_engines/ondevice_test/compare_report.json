@@ -1,0 +1,10 @@
+{
+  "decisions_compared": 1374,
+  "max_abs_score_diff": 0.0013587764141662628,
+  "mean_abs_diff": 8.428528088955225e-06,
+  "python_detected": 6,
+  "c_detected": 5,
+  "positives": 24,
+  "python_detections": 7,
+  "c_detections": 5
+}

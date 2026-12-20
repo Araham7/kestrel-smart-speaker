@@ -1,0 +1,14 @@
+{
+  "stream_seconds": 17.0,
+  "wake_detections": 2,
+  "turns": 2,
+  "intents": [
+    "light_on",
+    "light_on"
+  ],
+  "speaker_audio_received_s": 5.24,
+  "turn_latency_s": [
+    2.61,
+    2.45
+  ]
+}

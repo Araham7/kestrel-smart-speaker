@@ -1,0 +1,45 @@
+{
+  "hpf": {
+    "dc_in": 0.009755163192749024,
+    "dc_out": -1.94549560546875e-07,
+    "hum50_in_db": -43.5147723117774,
+    "hum50_out_db": -55.81783801924959
+  },
+  "ns": {
+    "snr_in_db (speech frames)": 4.356399356946863,
+    "snr_out_db (speech frames)": 15.151977015450154,
+    "snr_improvement_db": 10.79557765850329,
+    "noise_reduction_in_pauses_db": 17.875316449101746,
+    "speech_attenuation_db": 0.8630110416356018
+  },
+  "vad_noisy": {
+    "speech_detected_pct": 93.18734793187348,
+    "false_alarm_pct": 18.562874251497004,
+    "raw_frame_accuracy_pct": 71.2
+  },
+  "aec": {
+    "true_delay_samples": 640,
+    "estimated_delay_samples": 685,
+    "erle_aec_only_db": 21.773324917530157,
+    "erle_aec_plus_residual_echo_suppression_db": 27.857076775774,
+    "time_to_20db_s": 2.512,
+    "near_snr_double_talk_in_db": -5.902292624188,
+    "near_snr_double_talk_out_db": 1.9862989835333424,
+    "near_gain_double_talk_db": -0.20877191011321794,
+    "vad_false_alarm_far_only_without_aec_pct": 100.0,
+    "vad_false_alarm_far_only_with_aec_pct": 13.953488372093023
+  },
+  "agc": {
+    "quiet_in_dbfs": -44.746983830900575,
+    "quiet_out_dbfs": -21.108736964033803,
+    "loud_in_dbfs": -13.624896307722256,
+    "loud_out_dbfs": -15.98581214515351,
+    "peak_out": 0.999969482421875,
+    "input_spread_db": 31.12208752317832,
+    "output_spread_db": 5.122924818880293
+  },
+  "bench": {
+    "full_512_taps": "processed 12.0 s audio in 0.134 s (90x real time), 178.6 us/frame, aec=1 taps=512",
+    "no_aec": "processed 12.0 s audio in 0.014 s (855x real time), 18.7 us/frame, aec=0 taps=512"
+  }
+}

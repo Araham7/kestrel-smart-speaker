@@ -1,0 +1,16 @@
+# 4 MB flash with two OTA slots (see partitions.csv)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# New firmware must prove itself (connect to server) or the bootloader rolls back
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# Firmware version string reported to the server
+CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
+CONFIG_APP_PROJECT_VER="1.0.0"
+# 1 ms RTOS tick, bigger main stack
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+# Wi-Fi stays awake (no modem sleep) -> low audio latency
+CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=n
+# DSP (AEC + noise suppression) needs CPU: run at 240 MHz
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
