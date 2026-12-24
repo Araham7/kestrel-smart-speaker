@@ -33,4 +33,6 @@ void audio_calibrate(void);                        /* chirp -> measure echo dela
 void audio_dsp_enable(int aec, int ns, int agc);   /* -1 = leave unchanged */
 uint32_t audio_mic_drops(void);
 uint32_t audio_dma_errors(void);
+/* multi-room sync: time (esp_timer us) at which a sample appended now would play */
+int64_t audio_spk_next_play_us(void);
 #endif

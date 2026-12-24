@@ -26,8 +26,13 @@ def db(x):
 
 class Mixer:
     def __init__(self, send, rate_fn, lookahead=0.25, chunk_s=0.05, duck_db=-18.0, listen_duck_db=-30.0,
-                 ramp_ms=60.0, music_buffer_s=0.5):
+                 ramp_ms=60.0, music_buffer_s=0.5, send_sync=None, sync_lookahead=0.6):
         self.send, self.rate_fn = send, rate_fn        # send(bytes) awaitable; rate_fn() -> device Hz
+        self.send_sync = send_sync                     # send_sync(bytes, play_at_s): timestamped (multi-room)
+        self.anchored = False                          # True: keep a fixed timeline shared with other rooms
+        # anchored chunks must reach the speaker BEFORE their time: Wi-Fi delay + the ESP32's
+        # 250 ms DMA ring + margin -> send further ahead than in normal mode
+        self.sync_lookahead = sync_lookahead
         self.lookahead, self.chunk_s = lookahead, chunk_s
         self.duck_gain, self.listen_gain = db(duck_db), db(listen_duck_db)
         self.ramp_ms, self.music_buffer_s = ramp_ms, music_buffer_s
@@ -78,7 +83,20 @@ class Mixer:
 
     def flushed(self):
         """the device buffer was emptied (spk_flush): restart the pacing clock"""
-        self.sent_until = time.time()
+        if not self.anchored:
+            self.sent_until = time.time()
+
+    def anchor(self, t0):
+        """multi-room: from now on chunk k plays at server time t0 + k*chunk, on EVERY speaker
+        anchored to the same t0. Chunks are sent timestamped (SPK_SYNC); a speaker that falls
+        behind drops samples to catch up instead of shifting the timeline."""
+        if not self.send_sync: return False
+        self.anchored, self.sent_until = True, t0
+        self._kick.set()
+        return True
+
+    def unanchor(self):
+        self.anchored = False
 
     def set_listening(self, on: bool):
         self.listening = on
@@ -118,12 +136,18 @@ class Mixer:
         loop = asyncio.get_running_loop()
         while True:
             if not self.music and not self.voice:
+                if self.anchored and time.time() > self.sent_until + 1.0:
+                    self.anchored = False                     # group music ended: back to normal
                 self._kick.clear()
-                await self._kick.wait()
+                try:
+                    await asyncio.wait_for(self._kick.wait(), 1.0 if self.anchored else None)
+                except asyncio.TimeoutError:
+                    pass
                 continue
             ahead = self.sent_until - time.time()
-            if ahead > self.lookahead:
-                await asyncio.sleep(ahead - self.lookahead)
+            la = self.sync_lookahead if self.anchored else self.lookahead
+            if ahead > la:
+                await asyncio.sleep(ahead - la)
                 continue
             rate = self.rate_fn()
             n = int(self.chunk_s * rate)
@@ -142,13 +166,17 @@ class Mixer:
             g[:] = np.clip(cur - for_ramp, target, None) if target < cur else np.clip(cur + for_ramp, None, target)
             self.gain = float(g[-1])
             out = np.clip(m[:length] * g + v[:length], -1.0, 1.0)
+            pcm = (out * 32767).astype("<i2").tobytes()
             try:
-                await self.send((out * 32767).astype("<i2").tobytes())
+                if self.anchored:
+                    await self.send_sync(pcm, self.sent_until)    # this chunk's slot on the shared timeline
+                else:
+                    await self.send(pcm)
             except Exception as e:                                # device gone: drop everything
                 print("[mixer] send failed:", repr(e))
                 self.clear_voice(); self.clear_music()
                 continue
             now = time.time()
-            self.sent_until = max(self.sent_until, now) + length / rate
+            self.sent_until = (self.sent_until if self.anchored else max(self.sent_until, now)) + length / rate
             for fut in done:                                     # resolves when it has been heard
                 loop.call_at(loop.time() + (self.sent_until - now), lambda f=fut: f.done() or f.set_result(True))

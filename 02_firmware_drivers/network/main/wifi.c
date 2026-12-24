@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "wifi.h"
+#include "prov.h"
 
 static const char *TAG = "wifi";
 static EventGroupHandle_t s_ev;
@@ -20,8 +21,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         xEventGroupClearBits(s_ev, BIT_GOT_IP);
         wifi_event_sta_disconnected_t *d = data;
+        if (prov_active()) return;                        /* setup portal: STA only scans */
         ESP_LOGW(TAG, "disconnected (reason %d), retrying", d->reason);
-        esp_wifi_connect();                               /* retry forever */
+        esp_wifi_connect();                               /* retry (portal fallback in main) */
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
         ESP_LOGI(TAG, "got IP " IPSTR, IP2STR(&e->ip_info.ip));

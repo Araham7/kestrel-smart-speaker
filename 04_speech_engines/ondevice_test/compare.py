@@ -21,6 +21,8 @@ rng = np.random.default_rng(5)
 data = os.path.join(HERE, "..", "tests", "data", "test")
 pos = [read_wav(p)[0] for p in sorted(glob.glob(os.path.join(data, "pos", "*.wav")))]
 neg = [read_wav(p)[0] for p in sorted(glob.glob(os.path.join(data, "neg", "n*.wav")))]
+if not pos or not neg:
+    sys.exit("no test clips: run  python3 tests/make_espeak_dataset.py --phrase 'hey speaker'  first")
 parts, marks, t = [np.zeros(FS, np.float32)], [], FS
 for p in pos:
     for seg in (neg[rng.integers(len(neg))], np.zeros(int(rng.uniform(0.5, 1.5) * FS), np.float32)):

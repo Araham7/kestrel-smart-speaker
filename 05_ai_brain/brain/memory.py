@@ -64,6 +64,12 @@ class Memory:
             self.data["facts"].pop()
         self._save()
 
+    def delete(self, index):
+        """remove one fact (dashboard)"""
+        if 0 <= index < len(self.data["facts"]):
+            self.data["facts"].pop(index); self._save(); return True
+        return False
+
     def facts(self):
         return [f["text"] for f in self.data["facts"]]
 

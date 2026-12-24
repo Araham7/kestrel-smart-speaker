@@ -33,6 +33,7 @@
 #include "xtensa/xtensa_api.h"
 #endif
 
+#include "esp_timer.h"
 #include "esp32_intr_matrix.h"
 #include "i2s_rx_dma.h"
 #include "max98357a_dma.h"
@@ -42,6 +43,7 @@ static QueueHandle_t amp_q;          /* pointers to FREE amp buffers  */
 static volatile uint32_t mic_drops;  /* mic buffers lost (queue full) */
 static volatile uint32_t dma_errors; /* descriptor errors seen         */
 static int audio_cpu_int = -1;
+static volatile int64_t amp_eof_us;  /* esp_timer time of the last amp OUT_EOF (multi-room sync) */
 
 /* ---------------- ISR (runs in IRAM, keep it short) ---------------- */
 static void IRAM_ATTR i2s_audio_isr(void *arg)
@@ -67,6 +69,7 @@ static void IRAM_ATTR i2s_audio_isr(void *arg)
     if (st1) {
         I2S_REG(AMP_BASE, I2S_INT_CLR_OFF) = st1;
         if (st1 & I2S_OUT_EOF_INT) {
+            amp_eof_us = esp_timer_get_time();               /* IRAM-safe */
             i2s_dma_desc_t *d = (i2s_dma_desc_t *)(uintptr_t)
                                 I2S_REG(AMP_BASE, I2S_OUT_EOF_DES_ADDR_OFF);
             uint32_t *buf = (uint32_t *)(uintptr_t)d->buf;

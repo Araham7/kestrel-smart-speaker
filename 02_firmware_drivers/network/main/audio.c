@@ -229,6 +229,21 @@ static void mic_task(void *arg)
 }
 
 /* ---------------- control ---------------- */
+/* When would a sample appended to g_spk_sb NOW reach the speaker (esp_timer us)?
+ *   queued in g_spk_sb  +  what is still in the DMA ring.
+ * The ring is always full (spk_task refills each buffer right after its OUT_EOF, with
+ * silence if there is nothing to play), so at the last EOF exactly AMP_DMA_BUFS buffers
+ * were waiting; since then (now - eof) worth of samples has been played out. */
+int64_t audio_spk_next_play_us(void)
+{
+    int64_t now = esp_timer_get_time();
+    uint32_t fs = g_spk_rate;
+    int64_t queued = (int64_t)(xStreamBufferBytesAvailable(g_spk_sb) / sizeof(int16_t));
+    int64_t ahead = (int64_t)AMP_DMA_BUFS * AMP_DMA_FRAMES - (now - amp_eof_us) * (int64_t)fs / 1000000;
+    if (ahead < (int64_t)(AMP_DMA_BUFS - 1) * AMP_DMA_FRAMES) ahead = (int64_t)(AMP_DMA_BUFS - 1) * AMP_DMA_FRAMES;
+    return now + (queued + ahead) * 1000000 / fs;
+}
+
 int audio_set_spk_rate(uint32_t fs)
 {
     int r = i2s_tx_change_rate(AMP_BASE, fs);

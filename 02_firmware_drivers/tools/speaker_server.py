@@ -16,11 +16,12 @@ Only the Python standard library is needed. Python 3.8+.
 Run:   python3 speaker_server.py            then type `help`
 """
 import argparse, asyncio, datetime, functools, http.server, json, os, socket
-import struct, sys, threading, wave
+import struct, sys, threading, time, wave
 
 MAGIC = 0x314B5053                      # "SPK1"
 HDR = struct.Struct("<IBBHI")           # magic, type, flags, seq, len  (12 bytes)
-MSG_HELLO, MSG_HEARTBEAT, MSG_MIC_PCM, MSG_SPK_PCM, MSG_CMD, MSG_ACK, MSG_LOG, MSG_WAKE = range(1, 9)
+(MSG_HELLO, MSG_HEARTBEAT, MSG_MIC_PCM, MSG_SPK_PCM, MSG_CMD, MSG_ACK, MSG_LOG, MSG_WAKE,
+ MSG_TIME, MSG_SPK_SYNC) = range(1, 11)
 MAX_PAYLOAD = 65536
 MIC_RATE = 16000
 SPK_RATES = (16000, 22050, 32000, 44100, 48000)
@@ -43,6 +44,44 @@ class Device:
         self.mic_bytes = 0
         self.echo = False
         self.send_lock = asyncio.Lock()
+        self.connected_at = time.time()
+        # clock sync (multi-room): device_us = server_us + offset_us, from the lowest-RTT pings
+        self.clock_offset_us, self.clock_rtt_us, self._clock = None, None, []
+        self._sync_task = None
+
+    @property
+    def can_sync(self):
+        return "sync" in (self.hello.get("caps") or [])
+
+    async def time_ping(self):
+        await self.send(MSG_TIME, struct.pack("<q", int(time.time() * 1e6)))
+
+    def _on_time(self, data):
+        """reply = (t_srv we sent, t_dev when it arrived). Cristian's algorithm:
+        assume the reply took half the round trip, keep the samples with the smallest RTT"""
+        t1 = int(time.time() * 1e6)
+        t0, tdev = struct.unpack("<qq", data[:16])
+        rtt = t1 - t0
+        self._clock = (self._clock + [(rtt, tdev - (t0 + rtt // 2))])[-24:]
+        best = sorted(self._clock)[:4]                     # 4 fastest of the last 24
+        self.clock_rtt_us = best[0][0]
+        self.clock_offset_us = sorted(o for _, o in best)[len(best) // 2]
+
+    async def _sync_loop(self):
+        try:
+            for i in range(8):                              # quick start: 8 pings
+                await self.time_ping(); await asyncio.sleep(0.05)
+            while True:                                     # then keep tracking crystal drift
+                await asyncio.sleep(2.0)
+                await self.time_ping()
+        except (ConnectionError, asyncio.CancelledError):
+            pass
+
+    async def play_sync(self, pcm: bytes, play_at_s: float):
+        """multi-room: play `pcm` so its first sample sounds at server time play_at_s"""
+        if self.clock_offset_us is None or not self.can_sync:
+            return await self.play_pcm(pcm)
+        await self.send(MSG_SPK_SYNC, struct.pack("<q", int(play_at_s * 1e6) + self.clock_offset_us) + pcm)
 
     # ---------- sending ----------
     async def send(self, mtype, payload=b""):
@@ -84,9 +123,11 @@ class Device:
         except (asyncio.IncompleteReadError, ConnectionError):
             pass
         finally:
-            if self.server.plugin and hasattr(self.server.plugin, "on_disconnect"):
-                try: self.server.plugin.on_disconnect(self)
-                except Exception as e: print("plugin on_disconnect:", e)
+            if self._sync_task: self._sync_task.cancel()
+            for pl in self.server.plugins:
+                if hasattr(pl, "on_disconnect"):
+                    try: pl.on_disconnect(self)
+                    except Exception as e: print("plugin on_disconnect:", e)
             if self.wav:
                 self.wav.close()
                 print(f"[{now()}]   saved {self.mic_bytes // 2 / MIC_RATE:.1f} s of mic audio -> {self.wav_path}")
@@ -109,10 +150,14 @@ class Device:
             print(f"[{now()}] HELLO {self.name}: fw {h.get('fw')} ({h.get('partition')}, {h.get('ota_state')}), "
                   f"boot #{h.get('boot_count')}, reset={h.get('reset_reason')}, mac {h.get('mac')}")
             if self.server.record: self.open_wav()
-            if self.server.plugin and hasattr(self.server.plugin, "on_hello"):
-                await self.server.plugin.on_hello(self)
+            if self.can_sync and not self._sync_task:
+                self._sync_task = asyncio.ensure_future(self._sync_loop())
+            await self.server.emit("on_hello", self)
+        elif mtype == MSG_TIME and len(data) >= 16:
+            self._on_time(data)
         elif mtype == MSG_HEARTBEAT:
             self.last_hb = json.loads(data)
+            await self.server.emit("on_heartbeat", self)
             if self.server.verbose:
                 hb = self.last_hb
                 d = hb.get("dsp", {})
@@ -130,16 +175,15 @@ class Device:
             if self.wav: self.wav.writeframes(data)
             if self.echo and self.last_hb.get("spk_rate", self.hello.get("spk_rate")) == MIC_RATE:
                 await self.send(MSG_SPK_PCM, data)
-            if self.server.plugin and hasattr(self.server.plugin, "on_mic"):
-                await self.server.plugin.on_mic(self, data, speech)
+            await self.server.emit("on_mic", self, data, speech)
         elif mtype == MSG_ACK:
             print(f"[{now()}] ack {self.name}: {data.decode(errors='replace')}")
+            await self.server.emit("on_ack", self, data.decode(errors="replace"))
         elif mtype == MSG_WAKE:                         # on-device wake word fired
             try: info = json.loads(data.decode())
             except ValueError: info = {}
             print(f"[{self.name}] WAKE (on device) {info}")
-            if self.server.plugin and hasattr(self.server.plugin, "on_wake"):
-                await self.server.plugin.on_wake(self, info)
+            await self.server.emit("on_wake", self, info)
         elif mtype == MSG_LOG:
             print(f"[{now()}] log {self.name}: {data.decode(errors='replace')}")
         else:
@@ -177,6 +221,7 @@ def resample_linear(pcm, src, dst):
 
 HELP = """commands (act on the selected device, see `use`):
   list                      show connected devices        use <name>      select device
+  clock                     multi-room clock sync (offset, rtt, device sync stats)
   status                    ask device for status         info            last hello + heartbeat
   vol <0-100>               speaker volume                mic on|off      mic streaming
   rate <hz>                 speaker rate: 16000 22050 32000 44100 48000
@@ -202,15 +247,35 @@ class Server:
         self.rec_dir, self.record, self.verbose = args.rec_dir, not args.no_record, args.verbose
         self.http_port = args.http_port
         self.show_vad = True
-        self.plugin = None
-        if args.plugin:                                    # e.g. 04_speech_engines/assistant.py
+        # plugins: --plugin a.py --plugin-args "..." --plugin b.py --plugin-args "..."
+        # (e.g. 04 assistant + 06 dashboard). Hooks are called in this order.
+        self.plugins = []
+        pargs = list(args.plugin_args or [])
+        for i, path in enumerate(args.plugin or []):
             import importlib.util
-            spec = importlib.util.spec_from_file_location("speaker_plugin", args.plugin)
+            spec = importlib.util.spec_from_file_location(f"speaker_plugin_{i}", path)
             mod = importlib.util.module_from_spec(spec)
-            sys.path.insert(0, os.path.dirname(os.path.abspath(args.plugin)))
+            sys.path.insert(0, os.path.dirname(os.path.abspath(path)))
             spec.loader.exec_module(mod)
-            self.plugin = mod.create(self, args.plugin_args)
-            print(f"plugin loaded: {args.plugin}")
+            self.plugins.append(mod.create(self, pargs[i] if i < len(pargs) else ""))
+            print(f"plugin loaded: {path}")
+
+    @property
+    def plugin(self):                                      # first plugin (older code)
+        return self.plugins[0] if self.plugins else None
+
+    def find_plugin(self, attr):
+        """first plugin that has `attr` (e.g. the dashboard looks for the assistant)"""
+        return next((p for p in self.plugins if hasattr(p, attr)), None)
+
+    async def emit(self, hook, *a):
+        for pl in self.plugins:
+            fn = getattr(pl, hook, None)
+            if fn is None: continue
+            try:
+                await fn(*a)
+            except Exception as e:                         # one plugin must not kill the link
+                print(f"plugin {hook} error: {e!r}")
 
     def local_ip(self):
         try:
@@ -237,13 +302,20 @@ class Server:
         if c in ("quit", "exit"): return False
         if c == "help":
             print(HELP)
-            if self.plugin and hasattr(self.plugin, "help"): print(self.plugin.help())
+            for pl in self.plugins:
+                if hasattr(pl, "help"): print(pl.help())
             return True
-        if self.plugin and hasattr(self.plugin, "command"):
-            try:
-                if await self.plugin.command(line.strip(), self.current): return True
-            except Exception as e:
-                print("plugin error:", e); return True
+        for pl in self.plugins:
+            if hasattr(pl, "command"):
+                try:
+                    if await pl.command(line.strip(), self.current): return True
+                except Exception as e:
+                    print("plugin error:", e); return True
+        if c == "clock":                                 # multi-room clock sync status
+            for n, d in self.devices.items():
+                print(f"  {n}: offset {d.clock_offset_us} us  rtt {d.clock_rtt_us} us  "
+                      f"sync {d.last_hb.get('sync')}")
+            return True
         if c == "list":
             if not self.devices: print("no devices"); return True
             for n, d in self.devices.items():
@@ -307,6 +379,8 @@ class Server:
 
     async def cli(self):
         loop = asyncio.get_running_loop()
+        if self.args.no_cli:                               # service mode (systemd): no stdin
+            await asyncio.Event().wait()
         while True:
             line = await loop.run_in_executor(None, sys.stdin.readline)
             if not line: break                              # EOF
@@ -328,8 +402,10 @@ if __name__ == "__main__":
     p.add_argument("--rec-dir", default="recordings")
     p.add_argument("--no-record", action="store_true")
     p.add_argument("--verbose", action="store_true")
-    p.add_argument("--plugin", help="python file with create(server, args) (e.g. the Layer-4 assistant)")
-    p.add_argument("--plugin-args", default="", help="argument string passed to the plugin")
+    p.add_argument("--plugin", action="append", help="python file with create(server, args); repeat for more "
+                   "(e.g. 04 assistant.py, then 06 dashboard.py)")
+    p.add_argument("--plugin-args", action="append", help="argument string for the plugin at the same position")
+    p.add_argument("--no-cli", action="store_true", help="no stdin commands (run as a service)")
     try:
         asyncio.run(Server(p.parse_args()).main())
     except KeyboardInterrupt:

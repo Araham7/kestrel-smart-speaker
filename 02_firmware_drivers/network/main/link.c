@@ -15,6 +15,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "link.h"
+#include "esp_timer.h"
 #include "proto.h"
 #include "device.h"
 #include "audio.h"
@@ -97,11 +98,77 @@ static int connect_server(void)
     return s;
 }
 
+/* ---------------- multi-room sync ----------------
+ * SPK_SYNC says "the first sample of this chunk must play at device time T".
+ * We know when a sample appended now would play (audio_spk_next_play_us), so
+ *   err = T - would_play
+ *   err >  +SYNC_HARD_US : we are early  -> insert err of silence first
+ *   err <  -SYNC_HARD_US : we are late   -> drop the first |err| of the chunk
+ *   small |err| > SYNC_SOFT_US : clock drift -> drop / repeat 1 sample every 400 samples
+ *                                 (0.25 % speed change, not audible)
+ */
+#define SYNC_HARD_US  20000
+#define SYNC_SOFT_US   1000
+volatile int32_t  g_sync_err_us;                   /* last measured error (heartbeat) */
+volatile uint32_t g_sync_chunks, g_sync_hard, g_sync_soft;
+
+static void spk_put(const uint8_t *p, size_t n)
+{
+    size_t off = 0;                                  /* blocks when full -> TCP backpressure */
+    while (off < n) off += xStreamBufferSend(g_spk_sb, p + off, n - off, pdMS_TO_TICKS(2000));
+}
+
+static int sync_chunk(int s, uint32_t left, uint8_t *payload, size_t cap)
+{
+    int64_t play_at;
+    if (left < 8 || recv_all(s, &play_at, 8)) return -1;
+    left -= 8;
+    uint32_t fs = g_spk_rate;
+    int64_t err = play_at - audio_spk_next_play_us();
+    g_sync_err_us = (int32_t)(err > INT32_MAX ? INT32_MAX : err < INT32_MIN ? INT32_MIN : err);
+    g_sync_chunks++;
+    int64_t drop = 0, soft = 0;                      /* soft: +n repeat, -n drop, every 400 */
+    if (err > SYNC_HARD_US) {                        /* early: silence first (max 1 s) */
+        static const uint8_t zeros[512];
+        int64_t z = (err > 1000000 ? 1000000 : err) * fs / 1000000 * 2;
+        g_sync_hard++;
+        while (z > 0) { size_t k = z > (int64_t)sizeof zeros ? sizeof zeros : (size_t)z; spk_put(zeros, k); z -= k; }
+    } else if (err < -SYNC_HARD_US) {
+        drop = (-err) * fs / 1000000 * 2;            /* bytes to throw away */
+        g_sync_hard++;
+    } else if (err > SYNC_SOFT_US || err < -SYNC_SOFT_US) {
+        soft = err > 0 ? 1 : -1;
+        g_sync_soft++;
+    }
+    while (left) {
+        uint32_t n = left > cap ? (uint32_t)cap : left;
+        n &= ~1u;
+        if (!n) n = left;
+        if (recv_all(s, payload, n)) return -1;
+        left -= n;
+        uint32_t o = 0;
+        if (drop > 0) { o = drop >= n ? n : (uint32_t)drop; drop -= o; }
+        if (o >= n) continue;
+        if (soft) {                                  /* walk in 400-sample steps */
+            const int16_t *x = (const int16_t *)(payload + o);
+            uint32_t ns = (n - o) / 2;
+            for (uint32_t i = 0; i < ns; i += 400) {
+                uint32_t k = ns - i < 400 ? ns - i : 400;
+                if (soft < 0) { spk_put((const uint8_t *)(x + i), (k - 1) * 2); }       /* drop last */
+                else { spk_put((const uint8_t *)(x + i), k * 2); spk_put((const uint8_t *)(x + i + k - 1), 2); }
+            }
+        } else {
+            spk_put(payload + o, n - o);
+        }
+    }
+    return 0;
+}
+
 static void rx_task(void *arg)
 {
     (void)arg;
     static uint8_t payload[4096];
-    static char ack[512];
+    static char ack[1200];
     for (;;) {
         int s = s_sock;
         if (s < 0 || s_broken) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
@@ -120,6 +187,13 @@ static void rx_task(void *arg)
                 while (off < n) off += xStreamBufferSend(g_spk_sb, payload + off, n - off,
                                                          pdMS_TO_TICKS(2000));
             }
+        } else if (h.type == MSG_SPK_SYNC) {
+            if (sync_chunk(s, left, payload, sizeof payload)) s_broken = 1;
+        } else if (h.type == MSG_TIME && left == 8) {   /* clock sync ping: answer at once */
+            int64_t t[2];
+            if (recv_all(s, &t[0], 8)) { s_broken = 1; continue; }
+            t[1] = esp_timer_get_time();
+            link_send(MSG_TIME, t, sizeof t);
         } else if (h.type == MSG_CMD && left < sizeof payload) {
             if (recv_all(s, payload, left)) { s_broken = 1; continue; }
             device_handle_cmd((const char *)payload, left, ack, sizeof ack);
@@ -138,7 +212,7 @@ static void link_task(void *arg)
 {
     (void)arg;
     static uint8_t mic[MIC_CHUNK_BYTES];
-    static char js[768];
+    static char js[1024];
     for (;;) {
         while (!wifi_wait_connected(1000)) { }
         ESP_LOGI(TAG, "connecting to %s:%u", g_cfg.server_host, g_cfg.server_port);

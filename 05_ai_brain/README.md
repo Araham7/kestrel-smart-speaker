@@ -181,11 +181,13 @@ Har ESP32 ka apna naam hota hai (server CLI: `name kitchen`). Config mein aliase
 | रसोई वाले स्पीकर पर गाना बंद करो | kitchen ka gaana band |
 | bedroom mein 5 minute ka timer lagao | timer bedroom mein bajega |
 | sab jagah bolo ki khana tayyar hai | baaki sab speakers par chime + "Announcement: khana tayyar hai" |
-| sab speakers par gaana chalao | har speaker par (sync nahi, neeche dekho) |
+| sab speakers par gaana chalao | har speaker par, **sync mein** (ek hi player, sab speakers ek timeline par) |
 
 - Room word tabhi speaker maana jaata hai jab uske baad marker ho (`wale / par / mein / speaker / के / पर …`). Isliye "kitchen **ki** light" light command hi rehta hai.
 - Room words text se hata ke baaki NLU chalta hai, taaki "kitchen" gaane ki search mein na ghuse.
-- **Limit:** "sab speakers par gaana" har speaker par alag se chalta hai. Sample-accurate sync nahi hai (har ESP32 ka buffer/clock alag), thoda echo jaisa farq sun sakta hai. Asli sync ke liye NTP/PTP timestamps + device side scheduling chahiye (Layer 6 ka kaam).
+- **Sync:** "sab speakers par gaana" ab ek hi `Player` chalata hai (`_music_group`). Wahi PCM har speaker ke mixer mein jaata hai, aur `io.sync_group()` sab mixers ko ek common start time par anchor karta hai. Firmware timestamp (`SPK_SYNC`) dekh ke bajata hai. Simulated test mein do kamron ka max farq 1.5 ms (bina sync 83 ms). Details: `06_platform_ecosystem/README.md` section 5.
+- Group "gaana band karo" (kisi bhi kamre se) poora group band karta hai.
+- Purane firmware wale speaker (bina `sync` capability) group mein bajte hain, lekin bina sync ke. Server log mein likha aata hai.
 
 ## 5. Brain ↔ Layer 4 interface
 Brain kabhi socket ya audio directly nahi chhoota. Assistant ek `io` object deta hai:
@@ -272,5 +274,4 @@ A: Local LLM ~10 tokens/s par 40 token ka jawab 4 s leta hai. Pehla sentence ~1 
 A: QoS 0 = "bhej diya, pata nahi pahuncha ya nahi". Plug offline ho to speaker jhooth bolta "on kar diya". State topic se asli halat pata chalti hai, aur "pehle se on hai" jaisa smart jawab bhi.
 
 ## 8. Aage
-- Multi-room music sync (timestamped playback).
 - Layer 6: app / dashboard (config, devices, alarms phone se).

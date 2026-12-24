@@ -19,6 +19,8 @@ enum {
     MSG_ACK       = 6,   /* dev -> srv  JSON {"id":n,"ok":..,..}    */
     MSG_LOG       = 7,   /* dev -> srv  text                        */
     MSG_WAKE      = 8,   /* dev -> srv  JSON: on-device wake word fired */
+    MSG_TIME      = 9,   /* srv -> dev  int64 t_srv_us;  dev -> srv  int64 t_srv_us + int64 t_dev_us */
+    MSG_SPK_SYNC  = 10,  /* srv -> dev  int64 play_at_dev_us + s16le PCM (multi-room synced audio) */
 };
 
 typedef struct __attribute__((packed)) {

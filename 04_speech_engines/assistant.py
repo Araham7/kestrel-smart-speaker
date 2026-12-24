@@ -81,6 +81,28 @@ class SpeakerIO:
         if s is None: return False
         return await s.mixer.play_voice(np.frombuffer(pcm, "<i2").astype(np.float32) / 32768.0)
 
+    async def sync_group(self, names, lead_s=0.9):
+        """multi-room: put these speakers on ONE timeline starting lead_s from now.
+        Returns the speakers that can sync (clock sync done + firmware "sync" capability)."""
+        t0 = time.time() + lead_s
+        ok = []
+        for n in names:
+            s = self._s(n)
+            if not s: continue
+            if not (getattr(s.dev, "can_sync", False) and s.dev.clock_offset_us is not None):
+                print(f"[multiroom] {n}: no clock sync (old firmware?) -> plays unsynced")
+                continue
+            s.mixer.clear_music()
+            await s.dev.cmd("spk_flush")
+            s.mixer.anchor(t0)
+            ok.append(n)
+        return ok
+
+    def unsync(self, names):
+        for n in names:
+            s = self._s(n)
+            if s: s.mixer.unanchor()
+
     def duck(self, name, on):
         s = self._s(name)
         if s: s.mixer.set_listening(on)
@@ -137,8 +159,9 @@ class Assistant:
         self.chime = chime()
         self.ai = None
         self._ai_started = False
+        self.io = SpeakerIO(self)                       # also used by the Layer-6 dashboard
         if a.brain == "ai":
-            self.ai = load_ai_brain(a.brain_path, a.brain_config, SpeakerIO(self))
+            self.ai = load_ai_brain(a.brain_path, a.brain_config, self.io)
             print(f"[assistant] Layer-5 brain from {a.brain_path} (LLM: {'on' if self.ai.llm else 'off'})")
         self.events = []             # for tests
 
@@ -154,7 +177,8 @@ class Assistant:
         if s is None:
             s = self.sessions[id(dev)] = Session(dev, self.wake_factory)
             s.mixer = Mixer(dev.play_pcm, lambda d=dev: self.spk_rate(d),
-                            duck_db=self.a.duck_db, listen_duck_db=self.a.listen_duck_db)
+                            duck_db=self.a.duck_db, listen_duck_db=self.a.listen_duck_db,
+                            send_sync=getattr(dev, "play_sync", None))
         return s
 
     def spk_rate(self, dev):

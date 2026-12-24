@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2a37">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<title>Kestrel</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1f2a37; --mute:#6b7280; --line:#e5e7eb; --acc:#d97706; --ok:#16a34a; --bad:#dc2626; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink);
+         padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  header { position:sticky; top:0; z-index:5; background:var(--ink); color:#fff; padding:12px 16px; display:flex; align-items:center; gap:10px; }
+  header img { width:28px; height:28px; border-radius:7px; }
+  header h1 { font-size:18px; margin:0; flex:1; letter-spacing:.2px; }
+  #live { font-size:12px; opacity:.8; }
+  #live.on::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:#22c55e; margin-right:6px; }
+  #live.off::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:#ef4444; margin-right:6px; }
+  main { max-width:760px; margin:0 auto; padding:12px; }
+  .ask { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .ask input { flex:1 1 100%; }
+  .ask select { flex:1; min-width:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .card h3 { margin:0 0 6px; font-size:16px; display:flex; align-items:center; gap:8px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .kv { display:grid; grid-template-columns: repeat(auto-fill,minmax(130px,1fr)); gap:4px 12px; font-size:13px; color:var(--mute); margin-top:6px; }
+  .kv b { color:var(--ink); font-weight:600; }
+  .pill { font-size:11px; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#3730a3; }
+  .pill.warn { background:#fef3c7; color:#92400e; } .pill.good { background:#dcfce7; color:#166534; }
+  input, select, button { font:inherit; padding:9px 11px; border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--ink); }
+  input[type=range] { padding:0; flex:1; accent-color:var(--acc); }
+  button { background:var(--ink); color:#fff; border-color:var(--ink); cursor:pointer; }
+  button.light { background:#fff; color:var(--ink); }
+  button.danger { background:#fff; color:var(--bad); border-color:#fecaca; }
+  button:disabled { opacity:.5; }
+  .list { margin:0; padding:0; list-style:none; }
+  .list li { display:flex; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid var(--line); }
+  .list li:last-child { border-bottom:0; }
+  .list li .grow { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .muted { color:var(--mute); font-size:13px; }
+  .switch { width:52px; height:30px; border-radius:15px; border:0; background:#d1d5db; position:relative; padding:0; }
+  .switch::after { content:""; position:absolute; top:3px; left:3px; width:24px; height:24px; border-radius:50%; background:#fff; transition:left .15s; }
+  .switch.on { background:var(--ok); } .switch.on::after { left:25px; }
+  #logs { font:12px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; max-height:65vh; overflow:auto; background:#111827; color:#e5e7eb; padding:10px; border-radius:10px; }
+  nav { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--line); display:flex; padding-bottom:env(safe-area-inset-bottom); z-index:5; }
+  nav button { flex:1; background:none; border:0; color:var(--mute); border-radius:0; padding:10px 2px 8px; font-size:12px; }
+  nav button.on { color:var(--acc); font-weight:700; }
+  nav svg { display:block; margin:0 auto 2px; width:22px; height:22px; }
+  .hide { display:none !important; }
+  #toast { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 14px; border-radius:10px; font-size:14px; max-width:90vw; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.show { opacity:.95; }
+  #login { max-width:420px; margin:60px auto; }
+</style>
+</head>
+<body>
+<header><img src="icon.svg" alt=""><h1>Kestrel</h1><span id="live" class="off">offline</span></header>
+
+<main>
+  <section id="login" class="card hide">
+    <h3>Connect to your NUC</h3>
+    <p class="muted">Paste the token that <code>speaker_server.py</code> printed (line starting with <code>[dashboard]</code>).</p>
+    <div class="row"><input id="tok" placeholder="token" style="flex:1"><button id="tokbtn">Connect</button></div>
+  </section>
+
+  <div id="app" class="hide">
+    <div class="ask">
+      <input id="askText" placeholder="Type a command, e.g. light on karo / 5 minute ka timer" enterkeyhint="send">
+      <select id="askDev"></select>
+      <button id="askBtn">Ask</button>
+    </div>
+
+    <section data-tab="speakers"><div id="speakers"></div></section>
+
+    <section data-tab="home" class="hide">
+      <div class="card"><h3>Devices <span id="mqtt" class="pill">MQTT</span></h3><ul class="list" id="homeList"></ul></div>
+    </section>
+
+    <section data-tab="alarms" class="hide">
+      <div class="card"><h3>Add</h3>
+        <div class="row">
+          <select id="kind"><option value="timer">Timer</option><option value="alarm">Alarm</option><option value="reminder">Reminder</option></select>
+          <input id="kMin" type="number" min="1" value="5" style="width:90px" title="minutes"><span id="kMinL" class="muted">min</span>
+          <input id="kTime" type="time" class="hide">
+          <label id="kDailyL" class="muted hide"><input id="kDaily" type="checkbox"> daily</label>
+        </div>
+        <div class="row"><input id="kText" placeholder="label / reminder text" style="flex:1"><select id="kDev"></select><button id="kAdd">Add</button></div>
+      </div>
+      <div class="card"><h3>Scheduled</h3><ul class="list" id="schedList"></ul></div>
+    </section>
+
+    <section data-tab="music" class="hide">
+      <div class="card"><h3>Play</h3>
+        <div class="row"><input id="mQuery" placeholder="song, artist or folder (empty = shuffle)" style="flex:1"></div>
+        <div class="row"><select id="mDev"></select><button id="mPlay">Play</button><button id="mStop" class="light">Stop</button></div>
+        <p class="muted" id="nowPlaying"></p>
+      </div>
+      <div class="card"><h3>Library <span class="muted" id="libInfo"></span></h3><ul class="list" id="libList"></ul></div>
+    </section>
+
+    <section data-tab="memory" class="hide">
+      <div class="card"><h3>Your name</h3><div class="row"><input id="memName" style="flex:1"><button id="memNameBtn">Save</button></div></div>
+      <div class="card"><h3>Remembered</h3>
+        <div class="row"><input id="memFact" placeholder="e.g. car ki chabi drawer mein hai" style="flex:1"><button id="memAdd">Add</button></div>
+        <ul class="list" id="factList"></ul>
+        <div class="row"><button id="memForget" class="danger">Forget everything</button></div>
+      </div>
+    </section>
+
+    <section data-tab="logs" class="hide">
+      <div class="card"><h3>Activity</h3><ul class="list" id="events"></ul></div>
+      <div id="logs"></div>
+    </section>
+  </div>
+</main>
+
+<nav id="nav" class="hide">
+  <button data-go="speakers" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="3"/><circle cx="12" cy="14" r="3"/><circle cx="12" cy="6.5" r="1"/></svg>Speakers</button>
+  <button data-go="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
+  <button data-go="alarms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M5 3 2 6M19 3l3 3"/></svg>Alarms</button>
+  <button data-go="music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Music</button>
+  <button data-go="memory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3zM9 21h6"/></svg>Memory</button>
+  <button data-go="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Logs</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+let TOKEN = new URLSearchParams(location.search).get("token") || localStorage.getItem("kestrel_token") || "";
+let STATE = { devices: [] }, BRAIN = null, es = null, tab = "speakers";
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+
+async function api(method, path, body, raw) {
+  const opt = { method, headers: { "Authorization": "Bearer " + TOKEN } };
+  if (raw) { opt.body = raw.data; opt.headers["Content-Type"] = "application/octet-stream"; opt.headers["X-Filename"] = raw.name; }
+  else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  const r = await fetch("/api/" + path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin(); throw new Error("token"); }
+  if (!r.ok) { toast(j.error || ("error " + r.status)); throw new Error(j.error); }
+  return j;
+}
+
+function showLogin() { $("#login").classList.remove("hide"); $("#app").classList.add("hide"); $("#nav").classList.add("hide"); }
+function showApp() { $("#login").classList.add("hide"); $("#app").classList.remove("hide"); $("#nav").classList.remove("hide"); }
+
+// ------------------------------------------------------------ live connection (SSE)
+function connect() {
+  if (es) es.close();
+  es = new EventSource("/api/events?token=" + encodeURIComponent(TOKEN));
+  es.addEventListener("state", e => { STATE = JSON.parse(e.data); renderSpeakers(); fillDeviceSelects(); renderEvents(); });
+  es.addEventListener("log", e => addLog(JSON.parse(e.data)));
+  es.addEventListener("event", e => { const ev = JSON.parse(e.data); STATE.events = (STATE.events || []).concat([ev]).slice(-30); renderEvents();
+                                       if (["ask", "wake"].includes(ev.kind) && BRAIN) loadBrain(); });
+  es.onopen = () => { $("#live").className = "on"; $("#live").textContent = "live"; };
+  es.onerror = () => { $("#live").className = "off"; $("#live").textContent = "reconnecting"; };
+}
+
+// ------------------------------------------------------------ speakers
+function fmtUp(s) { if (s == null) return "-"; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${m}m` : `${m}m ${s % 60}s`; }
+function renderSpeakers() {
+  const box = $("#speakers");
+  if (!STATE.devices.length) { box.innerHTML = `<div class="card"><h3>No speaker connected</h3><p class="muted">Power an ESP32. A new one opens the Wi-Fi <b>Kestrel-Setup-XXXX</b>: join it with the phone and fill in the page.</p></div>`; return; }
+  const focused = document.activeElement && document.activeElement.closest(".card");
+  if (focused && focused.dataset.dev && box.contains(focused)) return;   // don't redraw under the user's finger
+  box.innerHTML = STATE.devices.map(d => {
+    const a = d.assistant || {}, sync = d.sync || {}, w = d.wake || {}, dsp = d.dsp || {};
+    const st = a.state ? `<span class="pill ${a.state === "idle" ? "" : "warn"}">${esc(a.state)}</span>` : "";
+    const sy = a.synced ? `<span class="pill good">multi-room</span>` : "";
+    return `<div class="card" data-dev="${esc(d.name)}">
+      <h3>${esc(d.name)} ${st} ${sy}</h3>
+      <div class="kv">
+        <span>IP <b>${esc(d.ip)}</b></span><span>fw <b>${esc(d.fw)}</b></span>
+        <span>up <b>${fmtUp(d.uptime_s)}</b></span><span>Wi-Fi <b>${d.rssi ?? "-"} dBm</b></span>
+        <span>heap <b>${d.heap ?? "-"}</b></span><span>min heap <b>${d.heap_min ?? "-"}</b></span>
+        <span>rate <b>${d.spk_rate ?? "-"} Hz</b></span><span>mic <b>${esc(d.mic_mode ?? "-")}</b></span>
+        <span>ERLE <b>${dsp.erle_db ?? "-"} dB</b></span><span>wake peak <b>${w.peak ?? "-"}</b></span>
+        <span>sync err <b>${sync.err_us != null ? (sync.err_us / 1000).toFixed(1) + " ms" : "-"}</b></span>
+        <span>clock rtt <b>${d.clock && d.clock.rtt_us != null ? (d.clock.rtt_us / 1000).toFixed(1) + " ms" : "-"}</b></span>
+      </div>
+      <div class="row"><span class="muted">Volume</span><input type="range" min="0" max="100" value="${d.volume ?? 50}" data-act="vol"><b data-volv>${d.volume ?? 50}</b></div>
+      <div class="row">
+        <select data-act="micmode"><option value="all">mic: always</option><option value="vad">mic: speech only</option><option value="wake">mic: after chip wake word (private)</option></select>
+        <button class="light" data-act="beep">Beep</button><button class="light" data-act="flush">Stop sound</button>
+      </div>
+      <div class="row"><input data-say placeholder="Say something on this speaker" style="flex:1"><button data-act="say">Say</button></div>
+      <details class="row"><summary class="muted">More</summary>
+        <div class="row"><input data-name placeholder="new name" value="${esc(d.name)}"><button class="light" data-act="rename">Rename</button></div>
+        <div class="row"><input data-ssid placeholder="Wi-Fi name"><input data-pass type="password" placeholder="Wi-Fi password"><button class="light" data-act="wifi">Change Wi-Fi</button></div>
+        <div class="row"><input type="file" accept=".bin" data-fw><button class="light" data-act="ota">Update firmware</button></div>
+        <div class="row"><button class="light" data-act="calibrate">Re-measure echo</button><button class="danger" data-act="reboot">Reboot</button></div>
+        <p class="muted">partition ${esc(d.partition)} (${esc(d.ota_state)}), MAC ${esc(d.mac)}, caps ${esc((d.caps || []).join(", "))}</p>
+      </details>
+    </div>`; }).join("");
+  box.querySelectorAll("select[data-act=micmode]").forEach(s => { const d = STATE.devices.find(x => x.name === s.closest(".card").dataset.dev); if (d && d.mic_mode) s.value = d.mic_mode; });
+}
+
+$("#speakers").addEventListener("input", e => { if (e.target.dataset.act === "vol") e.target.parentNode.querySelector("[data-volv]").textContent = e.target.value; });
+$("#speakers").addEventListener("change", async e => {
+  const card = e.target.closest(".card"); if (!card) return; const dev = encodeURIComponent(card.dataset.dev);
+  if (e.target.dataset.act === "vol") { await api("POST", `devices/${dev}/cmd`, { cmd: "volume", value: +e.target.value }); toast("volume " + e.target.value); }
+  if (e.target.dataset.act === "micmode") { await api("POST", `devices/${dev}/cmd`, { cmd: "mic_mode", value: e.target.value }); toast("mic mode: " + e.target.value); }
+});
+$("#speakers").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const card = b.closest(".card"), name = card.dataset.dev, dev = encodeURIComponent(name), act = b.dataset.act;
+  const cmd = (c, extra) => api("POST", `devices/${dev}/cmd`, Object.assign({ cmd: c }, extra || {}));
+  try {
+    if (act === "beep") await cmd("beep");
+    if (act === "flush") await cmd("spk_flush");
+    if (act === "calibrate") await cmd("calibrate");
+    if (act === "say") { const t = card.querySelector("[data-say]").value.trim(); if (t) { await api("POST", `devices/${dev}/say`, { text: t }); toast("speaking"); } }
+    if (act === "rename") { await cmd("name", { value: card.querySelector("[data-name]").value.trim() }); toast("renamed (reconnects with the new name)"); }
+    if (act === "wifi") { const ssid = card.querySelector("[data-ssid]").value; if (!ssid) return toast("Wi-Fi name?");
+                          if (!confirm(`Move ${name} to Wi-Fi "${ssid}"? It restarts.`)) return;
+                          await cmd("wifi", { ssid, pass: card.querySelector("[data-pass]").value }); toast("sent"); }
+    if (act === "reboot") { if (confirm(`Reboot ${name}?`)) { await cmd("reboot"); toast("rebooting"); } }
+    if (act === "ota") { const f = card.querySelector("[data-fw]").files[0]; if (!f) return toast("choose the .bin file");
+                         if (!confirm(`Flash ${f.name} (${Math.round(f.size / 1024)} KB) to ${name}? It restarts; a bad image rolls back.`)) return;
+                         b.disabled = true; const j = await api("POST", `devices/${dev}/ota`, null, { data: f, name: f.name }); b.disabled = false; toast(`OTA started (${Math.round(j.bytes / 1024)} KB)`); }
+    if (["beep", "flush", "calibrate"].includes(act)) toast(act);
+  } catch (err) { b.disabled = false; }
+});
+
+function fillDeviceSelects() {
+  const names = STATE.devices.map(d => d.name);
+  for (const id of ["#askDev", "#kDev", "#mDev"]) {
+    const s = $(id), cur = s.value;
+    let opts = names.map(n => `<option>${esc(n)}</option>`).join("");
+    if (id === "#mDev" && names.length > 1) opts += `<option value="*">All rooms (synced)</option>`;
+    if (s.innerHTML !== opts) { s.innerHTML = opts || "<option value=''>no speaker</option>"; if ([...s.options].some(o => o.value === cur)) s.value = cur; }
+  }
+}
+
+// ------------------------------------------------------------ brain (home, alarms, music, memory)
+async function loadBrain() {
+  try { BRAIN = await api("GET", "brain"); } catch (e) { BRAIN = null; return; }
+  const B = BRAIN;
+  $("#mqtt").textContent = B.mqtt ? "MQTT connected" : "MQTT offline"; $("#mqtt").className = "pill " + (B.mqtt ? "good" : "warn");
+  $("#homeList").innerHTML = B.devices.map(d => `<li><span class="grow"><b>${esc(d.say)}</b><br><span class="muted">${d.state ? (d.confirmed ? "reported " : "last sent ") + esc(d.state) : "unknown"}${d.feedback ? "" : " · no state topic"}</span></span>
+      <button class="switch ${d.state === "on" ? "on" : ""}" data-home="${esc(d.key)}" aria-label="toggle ${esc(d.say)}"></button></li>`).join("") || `<li class="muted">No devices in the brain config.</li>`;
+  $("#schedList").innerHTML = B.schedule.map(i => `<li><span class="grow"><b>${esc(i.kind)}</b> ${i.kind === "timer" ? fmtLeft(i.left_s) : esc(i.due_iso.replace("T", " ").slice(0, 16))}${i.daily ? " · daily" : ""}<br>
+      <span class="muted">${esc(i.text || i.label || "")} ${i.device ? "· " + esc(i.device) : ""}</span></span><button class="danger" data-del="${i.id}">Delete</button></li>`).join("") || `<li class="muted">Nothing scheduled.</li>`;
+  $("#memName").value = B.memory.name || "";
+  $("#factList").innerHTML = B.memory.facts.map((f, i) => `<li><span class="grow">${esc(f)}</span><button class="danger" data-fact="${i}">Delete</button></li>`).join("") || `<li class="muted">Nothing yet. Say "yaad rakhna ki ...".</li>`;
+  $("#libInfo").textContent = `${B.music.files.length} songs in ${B.music.folder}`;
+  $("#libList").innerHTML = B.music.files.slice(0, 200).map(f => `<li><span class="grow">${esc(f.title)}<br><span class="muted">${esc(f.path)}</span></span><button class="light" data-song="${esc(f.title)}">Play</button></li>`).join("") || `<li class="muted">Put mp3/wav files in the music folder.</li>`;
+  const pl = Object.entries(B.music.playing).map(([d, t]) => `${d}: ${t}`);
+  if (B.music.group) pl.unshift(`All rooms ${B.music.group.synced.length ? "(synced)" : "(not synced)"}: ${B.music.group.title || ""}`);
+  $("#nowPlaying").textContent = pl.length ? "Now playing: " + pl.join(" · ") : "Nothing playing.";
+}
+function fmtLeft(s) { if (s < 0) return "now"; const m = Math.floor(s / 60); return m ? `${m} min ${s % 60} s left` : `${s} s left`; }
+
+$("#homeList").addEventListener("click", async e => { const b = e.target.closest("[data-home]"); if (!b) return;
+  const r = await api("POST", "home", { device: b.dataset.home, state: b.classList.contains("on") ? "off" : "on" }); toast(r.reply); loadBrain(); });
+$("#schedList").addEventListener("click", async e => { const b = e.target.closest("[data-del]"); if (!b) return; await api("DELETE", "schedule/" + b.dataset.del); loadBrain(); });
+$("#factList").addEventListener("click", async e => { const b = e.target.closest("[data-fact]"); if (!b) return; await api("DELETE", "memory/" + b.dataset.fact); loadBrain(); });
+$("#libList").addEventListener("click", async e => { const b = e.target.closest("[data-song]"); if (!b) return; $("#mQuery").value = b.dataset.song; play(); });
+$("#kind").addEventListener("change", () => { const k = $("#kind").value;
+  for (const [id, show] of [["#kMin", k === "timer"], ["#kMinL", k === "timer"], ["#kTime", k !== "timer"], ["#kDailyL", k === "alarm"]]) $(id).classList.toggle("hide", !show); });
+$("#kAdd").addEventListener("click", async () => { const k = $("#kind").value, body = { kind: k, device: $("#kDev").value };
+  if (k === "timer") { body.seconds = 60 * +$("#kMin").value; body.label = $("#kText").value; }
+  else { if (!$("#kTime").value) return toast("pick a time"); body.time = $("#kTime").value; body.daily = $("#kDaily").checked; body.text = $("#kText").value; }
+  await api("POST", "schedule", body); toast(k + " added"); $("#kText").value = ""; loadBrain(); });
+async function play() { const d = $("#mDev").value; const r = await api("POST", "music", { query: $("#mQuery").value, speakers: d === "*" ? "*" : [d] }); toast(r.reply); setTimeout(loadBrain, 600); }
+$("#mPlay").addEventListener("click", play);
+$("#mStop").addEventListener("click", async () => { const d = $("#mDev").value; await api("POST", "music/stop", { speakers: d === "*" ? null : [d] }); toast("stopped"); setTimeout(loadBrain, 400); });
+$("#memNameBtn").addEventListener("click", async () => { await api("POST", "memory", { name: $("#memName").value.trim() }); toast("saved"); loadBrain(); });
+$("#memAdd").addEventListener("click", async () => { const f = $("#memFact").value.trim(); if (!f) return; await api("POST", "memory", { fact: f }); $("#memFact").value = ""; loadBrain(); });
+$("#memForget").addEventListener("click", async () => { if (confirm("Forget your name and everything remembered?")) { await api("DELETE", "memory"); loadBrain(); } });
+
+async function ask() { const t = $("#askText").value.trim(); if (!t) return; $("#askBtn").disabled = true;
+  try { const r = await api("POST", "ask", { text: t, device: $("#askDev").value }); toast(r.reply || r.intent); $("#askText").value = ""; loadBrain(); } catch (e) {}
+  $("#askBtn").disabled = false; }
+$("#askBtn").addEventListener("click", ask);
+$("#askText").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+
+// ------------------------------------------------------------ logs + events
+function addLog(item) { const box = $("#logs"); const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  box.append(document.createTextNode(item.t + "  " + item.line + "\n"));
+  while (box.childNodes.length > 600) box.firstChild.remove();
+  if (atEnd) box.scrollTop = box.scrollHeight; }
+function renderEvents() { $("#events").innerHTML = (STATE.events || []).slice().reverse().slice(0, 15).map(e =>
+  `<li><span class="muted">${esc(e.t)}</span><span class="grow"><b>${esc(e.kind)}</b> ${esc(e.device || "")} <span class="muted">${esc(e.kind === "ask" ? (e.data.text + " → " + e.data.reply) : (typeof e.data === "string" ? e.data : e.data ? JSON.stringify(e.data) : ""))}</span></span></li>`).join("") || `<li class="muted">No activity yet.</li>`; }
+
+// ------------------------------------------------------------ tabs + start
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
+  tab = b.dataset.go;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section[data-tab]").forEach(s => s.classList.toggle("hide", s.dataset.tab !== tab));
+  if (["home", "alarms", "music", "memory"].includes(tab)) loadBrain();
+}));
+$("#tokbtn").addEventListener("click", () => { TOKEN = $("#tok").value.trim(); start(); });
+setInterval(() => { if (["alarms", "home", "music"].includes(tab)) loadBrain(); }, 5000);
+
+async function start() {
+  if (!TOKEN) return showLogin();
+  try { STATE = await api("GET", "state"); } catch (e) { return; }
+  localStorage.setItem("kestrel_token", TOKEN);
+  if (location.search.includes("token=")) history.replaceState(null, "", location.pathname);   // keep it out of the address bar
+  showApp(); renderSpeakers(); fillDeviceSelects(); renderEvents(); connect(); loadBrain();
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+start();
+</script>
+</body>
+</html>

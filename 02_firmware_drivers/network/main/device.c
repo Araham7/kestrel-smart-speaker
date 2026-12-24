@@ -14,6 +14,8 @@
 #include "device.h"
 #include "audio.h"
 #include "wake.h"
+extern volatile int32_t g_sync_err_us;
+extern volatile uint32_t g_sync_chunks, g_sync_hard, g_sync_soft;
 #include "ww_detect.h"
 #include "app_config.h"
 #include "ota_update.h"
@@ -112,7 +114,7 @@ int device_hello_json(char *buf, size_t n)
         "\"reset_reason\":\"%s\",\"boot_count\":%lu,"
         "\"partition\":\"%s\",\"ota_state\":\"%s\","
         "\"mic_rate\":%d,\"spk_rate\":%lu,\"volume\":%d,"
-        "\"wake\":{\"phrase\":\"%s\",\"thr\":%.3f},\"caps\":[\"wake\",\"mic_gate\"]}",
+        "\"wake\":{\"phrase\":\"%s\",\"thr\":%.3f},\"caps\":[\"wake\",\"mic_gate\",\"sync\",\"setup_portal\"]}",
         g_cfg.name, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
         app->version, app->project_name, app->date, app->time, esp_get_idf_version(),
         reset_reason_str(), (unsigned long)g_cfg.boot_count,
@@ -136,7 +138,8 @@ int device_heartbeat_json(char *buf, size_t n)
         "\"mic_on\":%d,\"mic_drops\":%lu,\"dma_err\":%lu,"
         "\"spk_rate\":%lu,\"spk_buffered\":%u,\"spk_underruns\":%lu,\"volume\":%d,"
         "\"dsp\":{\"vad\":%d,\"aec\":%d,\"ns\":%d,\"agc\":%d,\"aec_delay\":%d,\"erle_db\":%.1f,"
-        "\"agc_db\":%.1f,\"noise_dbfs\":%.1f,\"far_active\":%d,\"dsp_us\":%lu},\"mic_mode\":\"%s\",\"wake\":%s}",
+        "\"agc_db\":%.1f,\"noise_dbfs\":%.1f,\"far_active\":%d,\"dsp_us\":%lu},\"mic_mode\":\"%s\",\"wake\":%s,"
+        "\"sync\":{\"err_us\":%ld,\"chunks\":%lu,\"hard\":%lu,\"soft\":%lu}}",
         (unsigned long long)(esp_timer_get_time() / 1000000ULL), rssi,
         (unsigned long)esp_get_free_heap_size(), (unsigned long)esp_get_minimum_free_heap_size(),
         g_mic_on, (unsigned long)audio_mic_drops(), (unsigned long)audio_dma_errors(),
@@ -145,7 +148,8 @@ int device_heartbeat_json(char *buf, size_t n)
         g_dsp_status.vad, g_dsp_status.aec_on, g_dsp_status.ns_on, g_dsp_status.agc_on,
         g_dsp_status.aec_delay, (double)g_dsp_status.erle_db, (double)g_dsp_status.agc_gain_db,
         (double)g_dsp_status.noise_dbfs, g_dsp_status.far_active,
-        (unsigned long)g_dsp_status.dsp_us, mic_mode_str(), wk);
+        (unsigned long)g_dsp_status.dsp_us, mic_mode_str(), wk,
+        (long)g_sync_err_us, (unsigned long)g_sync_chunks, (unsigned long)g_sync_hard, (unsigned long)g_sync_soft);
 }
 
 /* ---------------- commands ---------------- */
@@ -172,7 +176,7 @@ void device_handle_cmd(const char *json, size_t len, char *out, size_t outn)
     ESP_LOGI(TAG, "cmd %d: %s", id, cmd);
 
     if (!strcmp(cmd, "status")) {
-        char hb[640];
+        static char hb[1024];
         device_heartbeat_json(hb, sizeof hb);
         snprintf(out, outn, "{\"id\":%d,\"ok\":true,\"status\":%s}", id, hb);
     } else if (!strcmp(cmd, "volume") && cJSON_IsNumber(jv)) {

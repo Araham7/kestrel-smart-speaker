@@ -1,0 +1,23 @@
+# systemd service: Kestrel starts by itself when the NUC boots.
+#   sudo cp kestrel.service /etc/systemd/system/   (edit User / paths first)
+#   sudo systemctl daemon-reload && sudo systemctl enable --now kestrel
+#   journalctl -u kestrel -f            # logs (the dashboard token is printed here)
+[Unit]
+Description=Kestrel smart speaker server (assistant + dashboard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=araham
+WorkingDirectory=/home/araham/kestrel-smart-speaker/02_firmware_drivers/tools
+Environment=KESTREL_TOKEN=change-me-to-a-long-random-string
+ExecStart=/home/araham/spk/bin/python3 speaker_server.py --no-cli \
+  --plugin ../../04_speech_engines/assistant.py \
+  --plugin-args "--wake hey_jarvis --asr whisper:small --tts espeak --brain ai --brain-config /home/araham/.smart_speaker.json" \
+  --plugin ../../06_platform_ecosystem/dashboard.py \
+  --plugin-args "--port 8080"
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

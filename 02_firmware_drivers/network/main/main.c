@@ -14,6 +14,7 @@
 #include "device.h"
 #include "audio.h"
 #include "wake.h"
+#include "prov.h"
 #include "wifi.h"
 #include "link.h"
 
@@ -30,7 +31,12 @@ void app_main(void)                  /* runs on core 0 -> audio IRQ mapped to co
     /* audio_start plays the boot chirp itself (also measures the echo delay) */
 
     if (r == 0 && wake_start() != 0) ESP_LOGE(TAG, "wake word task failed");
+    int setup = prov_needed_at_boot();              /* no Wi-Fi yet / BOOT button held */
     wifi_start(g_cfg.wifi_ssid, g_cfg.wifi_pass);
+    if (setup || !wifi_wait_connected(PROV_FALLBACK_S * 1000)) {
+        prov_start(!setup);                          /* phone setup page; restarts after Save */
+        return;
+    }
     link_start();
     ESP_LOGI(TAG, "running");
 }

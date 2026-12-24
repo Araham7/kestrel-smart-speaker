@@ -507,7 +507,24 @@ Saath mein: bedroom ko 23 s gaana mila ("bedroom wale speaker par gaana chalao")
 ## 15. LLM streaming playback
 Brain `Reply.stream` (sentences ka async iterator) deta hai. `_think_and_speak` har sentence ko TTS karke turant mixer mein daalta hai; jab tak pehla baj raha hai, agla synth ho raha hai. Log mein `first_audio_s` = turn shuru se pehli aawaz tak ka time.
 
-## 16. Aage kya
+## 16. Multi-room: shared timeline (mixer `anchor`)
+"Sab speakers par gaana" par Layer 5 `io.sync_group(speakers)` bulata hai:
+- har speaker ka mixer music saaf karta hai, ESP32 ko `spk_flush` jaata hai, aur `anchor(T0)` (T0 = abhi + 0.9 s).
+- Anchored mixer har chunk `SPK_SYNC` (absolute play time ke saath) bhejta hai, aur 0.6 s aage (`sync_lookahead`). ESP32 ka DMA ring 250 ms ka hai, plus Wi-Fi delay.
+- Anchored mode mein timeline **kabhi reset nahi** hota (`max(now)` nahi lagta). Late speaker samples phenk ke wapas aata hai, baaki kamron ka time nahi hilta.
+- Group ka gaana khatam hone ke 1 s baad mixer khud normal mode mein aa jaata hai.
+
+```mermaid
+flowchart LR
+    P["ek Player (ffmpeg)"] -->|"same PCM"| MK["mixer kitchen<br/>anchored T0"]
+    P -->|"same PCM"| MB["mixer bedroom<br/>anchored T0"]
+    MK -->|"SPK_SYNC: chunk k @ T0 + k×50 ms"| EK["ESP32 kitchen"]
+    MB -->|"SPK_SYNC: chunk k @ T0 + k×50 ms"| EB["ESP32 bedroom"]
+```
+
+Test: `tests/e2e_sync_test.py` (do nakli ESP32, alag clocks/drift/Wi-Fi delay): sync ke saath **max 1.54 ms**, bina sync **83 ms**.
+
+## 17. Aage kya
 1. NUC par Whisper + Piper ke asli numbers (`e2e_test.py --asr whisper:small`).
 2. Apni recordings se "Hey Araham" train → `export_c` → ESP32.
 3. Board par: chip wake word ka CPU time aur `heap_min` naapna.

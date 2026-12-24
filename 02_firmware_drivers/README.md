@@ -1844,6 +1844,35 @@ Server CLI: `micmode wake`, `wakecfg on 0.9`, `gate open|close`.
 
 **Kyun core 0 low priority?** DSP ko 16 ms mein khatam hona hi chahiye (core 1). Wake detector thoda late ho jaye to farq nahi padta (stream buffer 128 ms slack deta hai).
 
+## 12H. Wi-Fi setup portal + multi-room sync (Layer 6 ke firmware hisse)
+
+**Setup portal (`main/prov.c`)**: Wi-Fi saved nahi hai, BOOT button 3 s daba hai, ya saved Wi-Fi 60 s tak nahi mila → ESP32 khud Wi-Fi **Kestrel-Setup-XXXX** banata hai (APSTA), chhota DNS server (har naam → 192.168.4.1) aur HTTP page (Wi-Fi scan list, password, NUC address, naam). Save → NVS → restart. Fallback case mein har 30 s purana Wi-Fi try karta hai. Poora flow: `06_platform_ecosystem/README.md` section 4.
+
+```mermaid
+flowchart LR
+    A["app_main"] --> B{"prov_needed_at_boot()?"}
+    B -->|nahi| C{"wifi_wait_connected(60 s)"}
+    C -->|haan| D(["link_start()"])
+    C -->|nahi| E["prov_start(retry_saved = 1)"]
+    B -->|haan| F["prov_start(0)"]
+```
+
+**Naye messages (`proto.h`)**:
+
+| Type | Direction | Payload |
+|---|---|---|
+| `MSG_TIME = 9` | srv → dev | `int64 t_srv_us` |
+| `MSG_TIME = 9` | dev → srv | `int64 t_srv_us, int64 t_dev_us` (rx_task turant jawab deta hai) |
+| `MSG_SPK_SYNC = 10` | srv → dev | `int64 play_at_dev_us` + s16le PCM |
+
+**Kab bajega (`audio_spk_next_play_us`)**: ISR har amp `OUT_EOF` par `amp_eof_us = esp_timer_get_time()` likhta hai. DMA ring hamesha bhari rehti hai, to `next = now + (stream buffer + BUFS×FRAMES − (now − eof)×rate) / rate`.
+
+**`sync_chunk` (`link.c`)**: `err = play_at − next`. +20 ms se zyada → silence, −20 ms se kam → shuru ke samples phenko, 1–20 ms → har 400 samples mein 1 drop/repeat. Heartbeat mein `"sync":{"err_us","chunks","hard","soft"}`. HELLO caps: `"sync","setup_portal"`.
+
+**Server**: `speaker_server.py` har sync-capable device se har 2 s TIME ping karta hai (min-RTT filter), `Device.play_sync(pcm, t)` timestamp jodta hai. CLI `clock` offset/RTT dikhata hai. `--plugin` ab kai baar de sakte ho, `--no-cli` service ke liye.
+
+**Build:** 0 warnings. Image 1017 KB, **DRAM 154.5 KB / 85.5%** (portal ke buffers heap se, static nahi). `tools/fake_sync_device.py` isi algorithm ka Python simulator hai (tests ke liye).
+
 ## 13. Build / Flash (ESP-IDF)
 
 Generic steps (apne ESP-IDF version ke hisaab se adjust karna):

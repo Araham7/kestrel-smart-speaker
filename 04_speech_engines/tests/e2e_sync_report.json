@@ -1,0 +1,47 @@
+{
+  "with_sync": {
+    "sync_firmware": true,
+    "clicks_compared": 42,
+    "median_ms": 0.77,
+    "p95_ms": 1.46,
+    "max_ms": 1.54,
+    "over_10ms": 0,
+    "kitchen_sync": {
+      "chunks": 533,
+      "hard": 1,
+      "soft": 29,
+      "err_us": -621
+    },
+    "bedroom_sync": {
+      "chunks": 531,
+      "hard": 1,
+      "soft": 35,
+      "err_us": -69
+    },
+    "server_lines": []
+  },
+  "without_sync": {
+    "sync_firmware": false,
+    "clicks_compared": 43,
+    "median_ms": 83.18,
+    "p95_ms": 83.89,
+    "max_ms": 83.97,
+    "over_10ms": 43,
+    "kitchen_sync": {
+      "chunks": 0,
+      "hard": 0,
+      "soft": 0,
+      "err_us": 0
+    },
+    "bedroom_sync": {
+      "chunks": 0,
+      "hard": 0,
+      "soft": 0,
+      "err_us": 0
+    },
+    "server_lines": [
+      "[multiroom] kitchen: no clock sync (old firmware?) -> plays unsynced",
+      "[multiroom] bedroom: no clock sync (old firmware?) -> plays unsynced"
+    ]
+  }
+}

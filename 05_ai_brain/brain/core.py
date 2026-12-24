@@ -72,6 +72,7 @@ class Brain:
         self.weather = Weather(cfg.get("city", "Durgapur"), **({"fetch": weather_fetch} if weather_fetch else {}))
         self.library = Library(cfg.get("music_dir"))
         self.players = {}
+        self.group = None                          # multi-room group: {"devices": [...], "player": Player}
         self.ringing = {}                          # device -> asyncio.Task of the alarm tone
         self.dev_state = {}                        # key -> {"state": on|off, "src": sent|device, "t": time}
         self._state_evt = {}                       # key -> asyncio.Event, set when the device reports
@@ -124,7 +125,47 @@ class Brain:
 
     def music_playing(self, device):
         p = self.players.get(device)
-        return bool(p and (p.playing or p.paused))
+        g = self.group
+        return bool(p and (p.playing or p.paused)) or bool(g and device in g["devices"] and g["player"].playing)
+
+    # ------------------------------------------------------------ multi-room (synced) music
+    async def _music_group(self, query, speakers, dev):
+        """same song, same moment, on every speaker: ONE player feeds all mixers, and the
+        mixers share one timeline (Layer 4 mixer.anchor + firmware SPK_SYNC)"""
+        self.library.rescan()
+        if not self.library.files:
+            return Reply(say("music_none", dev), "music_play")
+        await self._stop_group()
+        for d in speakers:                                     # single-room music there stops
+            p = self.players.get(d)
+            if p: p.stop_now()
+        files, exact = self.library.search(query)
+        synced = await self.io.sync_group(speakers) if hasattr(self.io, "sync_group") else []
+        io = self.io
+        class GroupIO:                                         # one PCM stream -> every speaker
+            async def send_pcm(self_, _dev, pcm):
+                await asyncio.gather(*(io.send_pcm(d, pcm) for d in speakers), return_exceptions=True)
+        player = Player(GroupIO(), "group", lambda: self.io.spk_rate(speakers[0]))
+        player.play(files)
+        self.group = {"devices": list(speakers), "player": player, "synced": synced}
+        rates = {self.io.spk_rate(d) for d in speakers}
+        if len(rates) > 1:
+            print(f"[brain] multi-room: speakers have different rates {rates}; set them equal (rate cmd)")
+        title = Library.title(files[0])
+        key = "music_notfound" if query and not exact else "music_play"
+        return Reply(say(key, dev, title=title, q=query), "music_play",
+                     {"file": files[0], "speakers": speakers, "synced": synced})
+
+    async def _stop_group(self, device=None):
+        g = self.group
+        if not g or (device is not None and device not in g["devices"]):
+            return False
+        g["player"].stop_now()
+        self.group = None
+        if hasattr(self.io, "unsync"): self.io.unsync(g["devices"])
+        for d in g["devices"]:
+            await self.io.flush(d)
+        return True
 
     async def pause_audio(self, device):
         """wake word heard / announcement: alarm off; music DUCKED (Layer-4 mixer) or paused"""
@@ -173,6 +214,9 @@ class Brain:
         if intent and intent.name == "announce":
             r = await self._announce_to(intent.slots["text"], [t for t in targets if t != device] if target else
                                         [d for d in connected if d != device], target == "*" or not target, dev)
+        elif intent and target == "*" and intent.name == "music_play" and len(connected) > 1:
+            r = await self._music_group(intent.slots.get("query", ""), connected, dev)
+            r.text = say("all_rooms", dev) + ": " + r.text
         elif intent and target and intent.name in self.PER_SPEAKER:
             if target == "*": targets = connected                 # music/stop on ALL speakers incl. this one
             rs = [await self.act(intent, t, dev) for t in targets]
@@ -268,6 +312,7 @@ class Brain:
                          keep_music_paused=False)
         if n in ("music_stop", "stop"):
             self.stop_ring(device)
+            await self._stop_group(device)                     # "gaana band karo" stops the group too
             p = self.players.get(device)
             if p: p.stop_now()
             await self.io.flush(device)
