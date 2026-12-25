@@ -101,7 +101,7 @@ async def main():
     ok = (len(turns) == 3 and rep["intents"] == ["music_play", "music_play", "llm"] and full > 0.3
           and duck >= 10 and listen >= 10 and rep["bedroom_audio_s"] > 3
           and rep["llm_first_audio_s"] is not None and rep["llm_first_audio_s"] < rep["llm_turn_total_s"] - 1.0)
-    json.dump(rep, open(os.path.join(HERE, "e2e_mix_report.json"), "w"), indent=2, ensure_ascii=False)
+    json.dump(rep, open(os.path.join(HERE, "e2e_mix_report.json" if os.environ.get("KESTREL_UPDATE_DOCS") else "e2e_mix_report.local.json"), "w"), indent=2, ensure_ascii=False)
     shutil.rmtree(music, ignore_errors=True)
     print("E2E-MIX", "PASS" if ok else "FAIL")
     return ok

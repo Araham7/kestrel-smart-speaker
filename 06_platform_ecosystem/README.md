@@ -142,10 +142,8 @@ flowchart TD
     K -->|haan| P
     K -->|nahi| C{"60 s mein Wi-Fi mila?"}
     C -->|haan| N(["normal speaker: link_start()"])
-    C -->|nahi| P2["Setup portal + har 30 s purana Wi-Fi try"]
-    P2 -->|"purana Wi-Fi wapas"| R(["restart → normal"])
+    C -->|"nahi: portal NAHI, wahi Wi-Fi try karta rehta hai"| C
     P --> AP["AP: Kestrel-Setup-XXXX (open)<br/>DNS: har naam → 192.168.4.1<br/>HTTP :80"]
-    P2 --> AP
     AP --> PH["phone join karta hai → 'sign in to network' page khud khulta hai"]
     PH --> F["form: Wi-Fi list (scan), password, NUC address, port, naam"]
     F -->|Save| S["NVS mein save → 1.5 s baad restart"] --> N
@@ -154,9 +152,9 @@ flowchart TD
 - **Captive portal** kaise: phone connect hote hi `connectivitycheck.gstatic.com` jaise URL check karta hai. Hamara chhota DNS server (UDP 53) har naam ka jawab `192.168.4.1` deta hai, aur HTTP server har anjaan URL ko `/` par redirect karta hai. Phone samajhta hai "login page hai" aur khud dikhata hai.
 - **DNS reply** haath se banaya: query ka header + question wapas, flags `0x8180`, ek answer `C0 0C` (naam ka pointer), type A, TTL 60, IP 4 bytes.
 - **APSTA mode**: AP chalta rehta hai aur saath mein STA se nearby networks scan hote hain (`/scan` JSON).
-- **Router late boot ka case**: bijli jaane ke baad router ESP32 se der se chalu hota hai. Agar saved Wi-Fi 60 s tak na mile, to portal khulta hai, lekin har 30 s (jab koi phone portal par na ho) purana Wi-Fi try karta hai aur milte hi restart. Speaker portal mein atka nahi rehta.
+- **Router late boot / Wi-Fi outage**: bijli jaane ke baad router ESP32 se der se chalu hota hai. ESP32 saved Wi-Fi ko try karta rehta hai aur router aate hi jud jaata hai. Portal **apne aap nahi** khulta: pehle khulta tha, lekin tab outage ke waqt paas ka koi bhi banda khula setup Wi-Fi join karke speaker ko apne server par point kar sakta tha (aur OTA se apna firmware daal sakta tha). Wi-Fi ka naam/password badla → power-on par BOOT 3 s. Purana behaviour: `PROV_FALLBACK_PORTAL 1` in `prov.h`.
 - RAM: portal ke saare buffers (page, scan list) `malloc` se aate hain, static nahi. Normal mode mein inki DRAM bachti hai (static wale version se 4.7 KB kam).
-- Open AP kyun: setup ke 1-2 minute ke liye hai, aur fixed password bhi sabko pata hi hota. Wi-Fi password form se jaata hai, isliye setup apne ghar mein karo.
+- Open AP kyun: ye sirf pehli setup ya BOOT button par khulta hai (physical access chahiye), 1-2 minute ke liye, aur fixed password bhi sabko pata hi hota. Wi-Fi password form se jaata hai, isliye setup apne ghar mein karo.
 
 ---
 

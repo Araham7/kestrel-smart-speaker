@@ -166,7 +166,7 @@ def main():
         "no_aec": run([S("noise_mic.wav"), O("b.wav"), "--bench"]),
     }
     os.remove(O("b.wav"))
-    json.dump(rep, open(O("report.json"), "w"), indent=2)
+    json.dump(rep, open(O("report.json" if os.environ.get("KESTREL_UPDATE_DOCS") else "report.local.json"), "w"), indent=2)
     print(json.dumps(rep, indent=2))
 
 

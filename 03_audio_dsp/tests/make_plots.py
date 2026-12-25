@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIG, RES = os.path.join(HERE, "signals"), os.path.join(HERE, "results")
-DOC = os.path.join(HERE, "..", "docs")
+DOC = os.path.join(HERE, "..", "docs") if os.environ.get("KESTREL_UPDATE_DOCS") else os.path.join(RES, "plots")
 FS, FRAME = 16000, 256
 
 

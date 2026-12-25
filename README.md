@@ -43,6 +43,7 @@ numbers and the trade-offs.
 | Full system | end-to-end tests with simulated ESP32 devices pass (wake → ASR → brain → TTS, barge-in, ducking, multi-room, LLM streaming) |
 | Multi-room sync | two simulated ESP32s (clocks 80 s apart, ±40 ppm crystals, one room 70 ms further on Wi-Fi): max 1.5 ms apart; without sync 83 ms |
 | Phone app | 27/27 checks in a real headless Chrome (phone size), against simulated speakers |
+| Security limits | LAN only. Dashboard: token, no HTTPS. ESP32 ↔ NUC TCP link has no login, OTA is plain HTTP: build with `sdkconfig.signed` so the ESP32 only accepts firmware signed with your key. The setup Wi-Fi is open, but only at first setup or with the BOOT button held |
 | **Not yet done** | **testing on the real hardware** (incl. the Wi-Fi setup portal), real Whisper/Piper/LLM latency on the NUC, hardware design (schematic/PCB), a native app (the PWA covers it for now) |
 
 ## Quick start (NUC)
@@ -63,6 +64,11 @@ Firmware: `02_firmware_drivers/network` (`idf.py build flash`). A new speaker op
 boot, see `06_platform_ecosystem/kestrel.service`.
 
 ## Tests (no hardware needed)
+
+Needs `espeak-ng` plus `pip install numpy scipy matplotlib openwakeword faster-whisper playwright`.
+Normal runs write their reports/screenshots to gitignored files (`*.local.json`,
+`tests/screenshots/`, `results/plots/`). To refresh the committed ones used in the READMEs:
+`KESTREL_UPDATE_DOCS=1 python3 ...`.
 
 ```bash
 python3 05_ai_brain/tests/test_brain.py          # 36 checks: NLU, MQTT, timers, memory, music, LLM

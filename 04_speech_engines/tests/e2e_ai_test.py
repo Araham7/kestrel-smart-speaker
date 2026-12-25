@@ -84,7 +84,7 @@ async def main():
     print(json.dumps(rep, indent=2))
     ok = (rep["turns"] == 2 and rep["first_interrupted"] and rep["spk_flush_cmds"] >= 1
           and rep["intents"] == ["help", "timer_set"] and rep["timer_fired"])
-    json.dump(rep, open(os.path.join(HERE, "e2e_ai_report.json"), "w"), indent=2)
+    json.dump(rep, open(os.path.join(HERE, "e2e_ai_report.json" if os.environ.get("KESTREL_UPDATE_DOCS") else "e2e_ai_report.local.json"), "w"), indent=2)
     print("E2E-AI", "PASS" if ok else "FAIL")
     return ok
 

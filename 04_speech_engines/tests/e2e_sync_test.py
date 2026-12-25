@@ -88,7 +88,7 @@ async def main():
     print(json.dumps(rep, indent=2))
     ok = (with_sync["clicks_compared"] >= 30 and with_sync["p95_ms"] < 5.0
           and without["clicks_compared"] >= 1)
-    json.dump(rep, open(os.path.join(HERE, "e2e_sync_report.json"), "w"), indent=2)
+    json.dump(rep, open(os.path.join(HERE, "e2e_sync_report.json" if os.environ.get("KESTREL_UPDATE_DOCS") else "e2e_sync_report.local.json"), "w"), indent=2)
     print("E2E-SYNC", "PASS" if ok else "FAIL")
     return ok
 

@@ -33,3 +33,10 @@ wakeword_dataset/
 # local config / secrets
 .env
 *.local.json
+
+# local test output (committed reports/screenshots are refreshed only with KESTREL_UPDATE_DOCS=1)
+06_platform_ecosystem/tests/screenshots/
+03_audio_dsp/tests/results/plots/
+
+# firmware signing key: never commit it
+*.pem

@@ -20,7 +20,9 @@ ASSIST = os.path.join(ROOT, "04_speech_engines", "assistant.py")
 DASH = os.path.join(HERE, "..", "dashboard.py")
 PORT, WEB, TOKEN = 5300, 8095, "test-token-123"
 BASE = f"http://127.0.0.1:{WEB}"
-DOCS = os.path.join(HERE, "..", "docs")
+# committed screenshots are only replaced with KESTREL_UPDATE_DOCS=1 (else: tests/screenshots/, gitignored)
+DOCS = os.path.join(HERE, "..", "docs") if os.environ.get("KESTREL_UPDATE_DOCS") else os.path.join(HERE, "screenshots")
+os.makedirs(DOCS, exist_ok=True)
 RESULTS = []
 
 

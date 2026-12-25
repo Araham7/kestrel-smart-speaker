@@ -1699,6 +1699,8 @@ flowchart TD
 
 **"Valid" ka test humne kya rakha:** firmware **server tak pahunch gaya** (Wi-Fi + TCP + HELLO). Ye accha test hai kyunki OTA bhi isi raaste se aata hai. Agar naya firmware server tak nahi pahunch sakta, toh woh dobara update bhi nahi le paayega.
 
+**Signed OTA (opt-in, `sdkconfig.signed`):** `esp_ota_end()` sirf image ka hash check karta hai, ye nahi ki image *tumhari* hai. OTA plain HTTP par hai aur link par login nahi hai, to LAN par NUC ki jagah koi aur bhi `ota` bhej sakta hai. `sdkconfig.signed` ke saath har naya image tumhari ECDSA key se signed hona chahiye, warna `esp_ota_end()` use reject kar deta hai. Secure boot / eFuse nahi jalta, USB se hamesha wapas aa sakte ho. Steps us file ke upar likhe hain.
+
 **Dono slot kyun:** jo firmware chal raha hai, use update ke dauraan overwrite nahi kar sakte. Isliye doosre slot mein likhte hain. Download beech mein toot jaaye toh purana firmware safe rehta hai.
 
 ### NUC server (`tools/speaker_server.py`)
@@ -1846,14 +1848,14 @@ Server CLI: `micmode wake`, `wakecfg on 0.9`, `gate open|close`.
 
 ## 12H. Wi-Fi setup portal + multi-room sync (Layer 6 ke firmware hisse)
 
-**Setup portal (`main/prov.c`)**: Wi-Fi saved nahi hai, BOOT button 3 s daba hai, ya saved Wi-Fi 60 s tak nahi mila → ESP32 khud Wi-Fi **Kestrel-Setup-XXXX** banata hai (APSTA), chhota DNS server (har naam → 192.168.4.1) aur HTTP page (Wi-Fi scan list, password, NUC address, naam). Save → NVS → restart. Fallback case mein har 30 s purana Wi-Fi try karta hai. Poora flow: `06_platform_ecosystem/README.md` section 4.
+**Setup portal (`main/prov.c`)**: Wi-Fi saved nahi hai, ya BOOT button 3 s daba hai → ESP32 khud Wi-Fi **Kestrel-Setup-XXXX** banata hai (APSTA), chhota DNS server (har naam → 192.168.4.1) aur HTTP page (Wi-Fi scan list, password, NUC address, naam). Save → NVS → restart. Saved Wi-Fi 60 s tak na mile to portal **apne aap nahi** khulta: ESP32 usi Wi-Fi ko try karta rehta hai (router ke wapas aate hi jud jaata hai). Wajah: router outage ke waqt khula setup Wi-Fi paas ka koi bhi banda join karke speaker ko apne "NUC" par point kar sakta tha, aur phir OTA se apna firmware daal sakta tha. Wi-Fi/password badla hai → power-on par BOOT 3 s dabao. Purana behaviour chahiye to `PROV_FALLBACK_PORTAL 1` (`prov.h`). Poora flow: `06_platform_ecosystem/README.md` section 4.
 
 ```mermaid
 flowchart LR
     A["app_main"] --> B{"prov_needed_at_boot()?"}
     B -->|nahi| C{"wifi_wait_connected(60 s)"}
     C -->|haan| D(["link_start()"])
-    C -->|nahi| E["prov_start(retry_saved = 1)"]
+    C -->|"nahi: log, phir se wait"| C
     B -->|haan| F["prov_start(0)"]
 ```
 

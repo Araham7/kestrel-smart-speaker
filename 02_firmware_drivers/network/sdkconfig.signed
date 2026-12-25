@@ -1,0 +1,14 @@
+# Opt-in: signed OTA updates (no secure boot, no eFuse burning, reversible over USB).
+# The running firmware checks the ECDSA signature of every OTA image before it boots it,
+# so a fake "NUC" on the LAN cannot flash its own firmware.
+#
+#   espsecure.py generate_signing_key --version 1 kestrel_signing_key.pem   # once; keep it safe, never commit
+#   idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.signed" fullclean build
+#   idf.py -p /dev/ttyUSB0 flash          # first time over USB, then OTA as usual
+#
+# Lose the key -> new firmware only over USB.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_ECDSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y
+CONFIG_SECURE_BOOT_SIGNING_KEY="kestrel_signing_key.pem"
